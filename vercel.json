@@ -4,7 +4,7 @@
   "rewrites": [
     {
       "source": "/(.*)",
-      "destination": "https://construction-pro-backend.onrender.com"
+      "destination": "https://construction-pro-backend.onrender.com/$1"
     }
   ]
 }
