@@ -687,7 +687,7 @@ def ui_icon(name, size=16):
     )
 
 
-BASE = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>{% block title %}{{app_brand}}{% endblock %}</title><link href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css' rel='stylesheet'><link href='{{url_for('static',filename='style.css',v='4')}}' rel='stylesheet'></head><body><nav class='navbar navbar-expand-lg navbar-dark topbar'><div class='container-fluid px-lg-4'><a class='navbar-brand fw-bold' href='{{url_for('home')}}'><span class='brandmark'>{{ui_icon('building', 18)|safe}}</span> <span>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}}{% else %}{{app_brand}}{% endif %}</span></a>{% if session.get('user_id') %}<button class='navbar-toggler border-0 shadow-none' data-bs-toggle='collapse' data-bs-target='#nav' aria-label='Menu'><span class='navbar-toggler-icon'></span></button><div class='collapse navbar-collapse' id='nav'><div class='navbar-nav me-auto'>{% if session.get('role')=='developer' %}<a class='nav-link {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 15)|safe}} Construction Owners</a><a class='nav-link {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 15)|safe}} Add Owner</a><a class='nav-link {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 15)|safe}} SMS Gateway</a>{% elif session.get('role')=='owner' %}<a class='nav-link {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 15)|safe}} Dashboard</a><a class='nav-link {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 15)|safe}} Add worker</a><a class='nav-link {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 15)|safe}} Attendance</a><a class='nav-link {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 15)|safe}} Settlements</a><a class='nav-link {% if request.endpoint=="owner_sms_settings" %}active{% endif %}' href='{{url_for('owner_sms_settings')}}'>{{ui_icon('message', 15)|safe}} SMS Gateway</a>{% else %}<a class='nav-link {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 15)|safe}} My Constructions</a>{% endif %}</div><div class='nav-user-bar mt-2 mt-lg-0'><span class='user-chip'><span class='role-badge'>{{session.get('role')}}</span><span>{{session.get('username')}}</span></span>{% if session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% elif session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% endif %}<a class='nav-action-btn warn' href='{{url_for('change_password')}}'>{{ui_icon('lock', 14)|safe}} Password</a><form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn'>{{ui_icon('logout', 14)|safe}} Sign out</button></form></div></div>{% endif %}</div></nav><main class='container-fluid page px-3 px-lg-4'>{% with ms=get_flashed_messages(with_categories=true) %}{% for cat,msg in ms %}<div class='alert alert-{{cat}} alert-dismissible fade show'>{{msg}}<button class='btn-close' data-bs-dismiss='alert'></button></div>{% endfor %}{% endwith %}{% block body %}{% endblock %}</main><footer class='footer'><div>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}} <span>· Powered by {{app_brand}}</span>{% else %}{{app_brand}} <span>· Multi-owner construction workforce platform</span>{% endif %}</div><span>Workforce · Attendance · Settlements</span></footer><script src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js'></script><script>
+BASE = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'><title>{% block title %}{{app_brand}}{% endblock %}</title><link href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css' rel='stylesheet'><link href='{{url_for('static',filename='style.css',v='5')}}' rel='stylesheet'></head><body><nav class='navbar navbar-expand-lg navbar-dark topbar'><div class='container-fluid px-3 px-lg-4'><a class='navbar-brand fw-bold' href='{{url_for('home')}}'><span class='brandmark'>{{ui_icon('building', 18)|safe}}</span> <span class='brand-text'>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}}{% else %}{{app_brand}}{% endif %}</span></a>{% if session.get('user_id') %}<div class='d-flex d-lg-none align-items-center gap-2'><span class='role-badge'>{{session.get('role')}}</span>{% if session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% elif session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% endif %}<form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn' aria-label='Sign out'>{{ui_icon('logout', 15)|safe}}</button></form></div><div class='collapse navbar-collapse d-none d-lg-flex' id='nav'><div class='navbar-nav me-auto'>{% if session.get('role')=='developer' %}<a class='nav-link {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 15)|safe}} Construction Owners</a><a class='nav-link {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 15)|safe}} Add Owner</a><a class='nav-link {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 15)|safe}} SMS Gateway</a>{% elif session.get('role')=='owner' %}<a class='nav-link {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 15)|safe}} Dashboard</a><a class='nav-link {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 15)|safe}} Add worker</a><a class='nav-link {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 15)|safe}} Attendance</a><a class='nav-link {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 15)|safe}} Settlements</a><a class='nav-link {% if request.endpoint=="owner_sms_settings" %}active{% endif %}' href='{{url_for('owner_sms_settings')}}'>{{ui_icon('message', 15)|safe}} SMS Gateway</a>{% else %}<a class='nav-link {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 15)|safe}} My Constructions</a>{% endif %}</div><div class='nav-user-bar'><span class='user-chip'><span class='role-badge'>{{session.get('role')}}</span><span>{{session.get('username')}}</span></span>{% if session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% elif session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% endif %}<a class='nav-action-btn warn' href='{{url_for('change_password')}}'>{{ui_icon('lock', 14)|safe}} Password</a><form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn'>{{ui_icon('logout', 14)|safe}} Sign out</button></form></div></div>{% endif %}</div></nav><main class='container-fluid page px-3 px-lg-4'>{% with ms=get_flashed_messages(with_categories=true) %}{% for cat,msg in ms %}<div class='alert alert-{{cat}} alert-dismissible fade show'>{{msg}}<button class='btn-close' data-bs-dismiss='alert'></button></div>{% endfor %}{% endwith %}{% block body %}{% endblock %}</main><footer class='footer'><div>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}} <span>· Powered by {{app_brand}}</span>{% else %}{{app_brand}} <span>· Multi-owner construction workforce platform</span>{% endif %}</div><span>Workforce · Attendance · Settlements</span></footer>{% if session.get('user_id') %}<nav class='mobile-bottom-nav d-lg-none' aria-label='Mobile navigation'>{% if session.get('role')=='developer' %}<a class='mbn-item {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 19)|safe}}<span>Owners</span></a><a class='mbn-item {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 19)|safe}}<span>Add Owner</span></a><a class='mbn-item {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 19)|safe}}<span>SMS</span></a><a class='mbn-item {% if request.endpoint in ("developer_account","change_password") %}active{% endif %}' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 19)|safe}}<span>Account</span></a>{% elif session.get('role')=='owner' %}<a class='mbn-item {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 19)|safe}}<span>Home</span></a><a class='mbn-item {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 19)|safe}}<span>Worker</span></a><a class='mbn-item {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 19)|safe}}<span>Attend</span></a><a class='mbn-item {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 19)|safe}}<span>Settle</span></a><a class='mbn-item {% if request.endpoint in ("owner_sms_settings","owner_account","change_password") %}active{% endif %}' href='{{url_for('owner_sms_settings')}}'>{{ui_icon('message', 19)|safe}}<span>SMS</span></a>{% else %}<a class='mbn-item {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 19)|safe}}<span>Sites</span></a><a class='mbn-item {% if request.endpoint=="change_password" %}active{% endif %}' href='{{url_for('change_password')}}'>{{ui_icon('lock', 19)|safe}}<span>Password</span></a>{% endif %}</nav>{% endif %}<script src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js'></script><script>
 function initWorkerSearch(opts) {
   const input = document.getElementById(opts.inputId);
   if (!input) return;
@@ -826,19 +826,19 @@ DEV_DASH = """{% extends 'base.html' %}
       <tbody id='ownerTableBody'>
         {% for o in owners %}
         <tr class='owner-row' data-search='{{(o.name ~ " " ~ o.owner_name ~ " " ~ o.code ~ " " ~ (o.username or "") ~ " " ~ (o.phone or "") ~ " " ~ (o.location or ""))|lower}}'>
-          <td>
+          <td class='td-primary' data-label=''>
             <div class='person'>
               <span class='avatar'>{{o.name[:1]|upper}}</span>
               <div><b>{{o.name}}</b><small>{{o.code}}{% if o.location %} · {{o.location}}{% endif %}</small></div>
             </div>
           </td>
-          <td>{{o.owner_name}}</td>
-          <td><span class='code-chip'>{{o.username or '—'}}</span></td>
-          <td>{{o.phone or '—'}}</td>
-          <td><b>{{o.worker_count or 0}}</b></td>
-          <td>{{o.today_att or 0}}</td>
-          <td>{% if o.active %}<span class='pill paid'><span class='dot'></span> Active</span>{% else %}<span class='pill absent'><span class='dot'></span> Inactive</span>{% endif %}</td>
-          <td><a class='action-link' href='{{url_for('edit_owner',oid=o.id)}}'>{{ui_icon('edit', 13)|safe}} Edit</a></td>
+          <td data-label='Owner'>{{o.owner_name}}</td>
+          <td data-label='Username'><span class='code-chip'>{{o.username or '—'}}</span></td>
+          <td data-label='Phone'>{{o.phone or '—'}}</td>
+          <td data-label='Workers'><b>{{o.worker_count or 0}}</b></td>
+          <td data-label='Today Att.'>{{o.today_att or 0}}</td>
+          <td data-label='Status'>{% if o.active %}<span class='pill paid'><span class='dot'></span> Active</span>{% else %}<span class='pill absent'><span class='dot'></span> Inactive</span>{% endif %}</td>
+          <td class='td-action' data-label=''><a class='action-link' href='{{url_for('edit_owner',oid=o.id)}}'>{{ui_icon('edit', 13)|safe}} Edit</a></td>
         </tr>
         {% else %}
         <tr><td colspan='8' class='empty'>No construction owners added yet. Click "Add Construction Owner" to create one.</td></tr>
@@ -924,17 +924,18 @@ OWNER_DASH = """{% extends 'base.html' %}
       <tbody id='payrollTableBody'>
         {% for w in workers %}
         <tr class='payroll-row' data-search='{{(w.name ~ " " ~ w.code ~ " " ~ w.job ~ " " ~ (w.phone or ""))|lower}}'>
-          <td>
+          <td class='td-primary' data-label=''>
             <div class='person'>
               {% if w.photo %}<img src='{{url_for('static',filename='uploads/'+w.photo)}}' alt=''>{% else %}<span class='avatar'>{{w.name[:1]|upper}}</span>{% endif %}
               <div><b>{{w.name}}</b><small><span class='code-chip'>{{w.code}}</span></small></div>
             </div>
           </td>
-          <td>{{w.job}}</td>
-          <td>₹{{'%.2f'|format(w.wage)}}</td>
-          <td>{{w.entries or 0}}</td>
-          <td><b>₹{{'%.2f'|format(w.earned or 0)}}</b></td>
-          <td>
+          <td data-label='Job'>{{w.job}}</td>
+          <td data-label='Daily wage'>₹{{'%.2f'|format(w.wage)}}</td>
+          <td data-label='Attendance'>{{w.entries or 0}}</td>
+          <td data-label='Total earned'><b>₹{{'%.2f'|format(w.earned or 0)}}</b></td>
+          <td data-label='Payment'>
+            <div>
             {% if w.unsettled_days > 0 %}
             <span class='pill pending'><span class='dot'></span> Not settled</span>
             <small class='d-block mt-1 muted'>Pending: ₹{{'%.2f'|format(w.unsettled_earned or 0)}}</small>
@@ -945,8 +946,9 @@ OWNER_DASH = """{% extends 'base.html' %}
             {% else %}
             <span class='pill pending'><span class='dot'></span> Not settled</span>
             {% endif %}
+            </div>
           </td>
-          <td><a class='action-link' href='{{url_for('edit_worker',wid=w.id)}}'>{{ui_icon('edit', 13)|safe}} Edit</a></td>
+          <td class='td-action' data-label=''><a class='action-link' href='{{url_for('edit_worker',wid=w.id)}}'>{{ui_icon('edit', 13)|safe}} Edit</a></td>
         </tr>
         {% else %}
         <tr><td colspan='7' class='empty'>No workers yet. Add your first worker.</td></tr>
@@ -1043,11 +1045,11 @@ ATTEND = """{% extends 'base.html' %}
       <tbody id='attendanceTableBody'>
         {% for w in workers %}
         <tr class='worker-row' data-search='{{(w.name ~ " " ~ w.code ~ " " ~ w.job ~ " " ~ (w.phone or ""))|lower}}'>
-          <td><b>{{w.name}}</b><small class='d-block mt-1'><span class='code-chip'>{{w.code}}</span></small></td>
-          <td>{{w.job}}</td>
-          <td>₹{{'%.2f'|format(w.wage)}}</td>
-          <td>{% if w.settlement_id %}<span class='pill paid'><span class='dot'></span> Settled ({{w.settlement_date}})</span>{% elif w.status %}<span class='pill pending'><span class='dot'></span> Non-settled</span>{% else %}<span class='muted'>Not marked</span>{% endif %}</td>
-          <td>
+          <td class='td-primary' data-label=''><div><b>{{w.name}}</b><small class='d-block mt-1'><span class='code-chip'>{{w.code}}</span></small></div></td>
+          <td data-label='Job'>{{w.job}}</td>
+          <td data-label='Daily wage'>₹{{'%.2f'|format(w.wage)}}</td>
+          <td data-label='Wage status'>{% if w.settlement_id %}<span class='pill paid'><span class='dot'></span> Settled ({{w.settlement_date}})</span>{% elif w.status %}<span class='pill pending'><span class='dot'></span> Non-settled</span>{% else %}<span class='muted'>Not marked</span>{% endif %}</td>
+          <td data-label='Status'>
             {% if w.status %}
             <span class='pill {{'paid' if w.status=='Present' else 'pending' if w.status=='Half-day' else 'absent'}}'><span class='dot'></span> {{w.status}}</span>
             {% elif is_past %}
@@ -1058,7 +1060,7 @@ ATTEND = """{% extends 'base.html' %}
             </select>
             {% endif %}
           </td>
-          <td>
+          <td class='td-action' data-label=''>
             {% if w.status %}
             <span class='muted small d-inline-flex align-items-center gap-1'>{{ui_icon('lock', 13)|safe}} Already marked</span>
             {% elif is_past %}
@@ -1155,17 +1157,17 @@ SETTLE = """{% extends 'base.html' %}
       <tbody id='pendingTableBody'>
         {% for w in pending_rows %}
         <tr class='worker-row' data-search='{{(w.name ~ " " ~ w.code ~ " " ~ w.job ~ " " ~ (w.phone or ""))|lower}}'>
-          <td><b>{{w.name}}</b><small class='d-block muted mt-1'><span class='code-chip'>{{w.code}}</span>{% if w.phone %} · {{w.phone}}{% endif %}</small></td>
-          <td>{{w.job}}</td>
-          <td>{{w.present or 0}}</td>
-          <td>{{w.half or 0}}</td>
-          <td>{{w.absent or 0}}</td>
-          <td>{% if w.from_date %}<small>{{w.from_date}}{% if w.to_date and w.to_date != w.from_date %} to {{w.to_date}}{% endif %}</small>{% else %}<span class='muted'>—</span>{% endif %}</td>
-          <td><b>₹{{'%.2f'|format(w.salary or 0)}}</b></td>
-          <td>
+          <td class='td-primary' data-label=''><div><b>{{w.name}}</b><small class='d-block muted mt-1'><span class='code-chip'>{{w.code}}</span>{% if w.phone %} · {{w.phone}}{% endif %}</small></div></td>
+          <td data-label='Job'>{{w.job}}</td>
+          <td data-label='Present'>{{w.present or 0}}</td>
+          <td data-label='Half-day'>{{w.half or 0}}</td>
+          <td data-label='Absent'>{{w.absent or 0}}</td>
+          <td data-label='Dates'>{% if w.from_date %}<small>{{w.from_date}}{% if w.to_date and w.to_date != w.from_date %} to {{w.to_date}}{% endif %}</small>{% else %}<span class='muted'>—</span>{% endif %}</td>
+          <td data-label='Salary'><b>₹{{'%.2f'|format(w.salary or 0)}}</b></td>
+          <td data-label='Settlement date'>
             <input type='date' name='settled' value='{{today}}' class='form-control form-control-sm' form='settle-new-{{w.id}}' required>
           </td>
-          <td>
+          <td class='td-action' data-label=''>
             <form method='post' id='settle-new-{{w.id}}' class='settleform'>
               <input type='hidden' name='action' value='settle'>
               <input type='hidden' name='wid' value='{{w.id}}'>
@@ -1204,17 +1206,17 @@ SETTLE = """{% extends 'base.html' %}
       <tbody id='settledTableBody'>
         {% for s in settled_rows %}
         <tr class='worker-row' data-search='{{(s.name ~ " " ~ s.code ~ " " ~ s.job ~ " " ~ (s.phone or ""))|lower}}'>
-          <td><b>{{s.name}}</b><small class='d-block muted mt-1'><span class='code-chip'>{{s.code}}</span></small></td>
-          <td>{{s.job}}</td>
-          <td>{{s.present or 0}}</td>
-          <td>{{s.half or 0}}</td>
-          <td>{{s.absent or 0}}</td>
-          <td>{% if s.from_date %}<small>{{s.from_date}}{% if s.to_date and s.to_date != s.from_date %} to {{s.to_date}}{% endif %}</small>{% else %}<span class='muted'>{{period}}</span>{% endif %}</td>
-          <td><b>₹{{'%.2f'|format(s.salary or 0)}}</b></td>
-          <td>
+          <td class='td-primary' data-label=''><div><b>{{s.name}}</b><small class='d-block muted mt-1'><span class='code-chip'>{{s.code}}</span></small></div></td>
+          <td data-label='Job'>{{s.job}}</td>
+          <td data-label='Present'>{{s.present or 0}}</td>
+          <td data-label='Half-day'>{{s.half or 0}}</td>
+          <td data-label='Absent'>{{s.absent or 0}}</td>
+          <td data-label='Dates covered'>{% if s.from_date %}<small>{{s.from_date}}{% if s.to_date and s.to_date != s.from_date %} to {{s.to_date}}{% endif %}</small>{% else %}<span class='muted'>{{period}}</span>{% endif %}</td>
+          <td data-label='Settled salary'><b>₹{{'%.2f'|format(s.salary or 0)}}</b></td>
+          <td data-label='Settlement date'>
             <input type='date' name='settled' value='{{s.settlement_date}}' class='form-control form-control-sm' form='settle-upd-{{s.sid}}' required>
           </td>
-          <td>
+          <td class='td-action' data-label=''>
             <form method='post' id='settle-upd-{{s.sid}}' class='settleform'>
               <input type='hidden' name='action' value='update_date'>
               <input type='hidden' name='sid' value='{{s.sid}}'>
@@ -1382,10 +1384,10 @@ WORKER = """{% extends 'base.html' %}{% block title %}My Constructions · {{app_
       <tbody>
         {% for a in attendance %}
         <tr>
-          <td>{{a.work_date}}</td>
-          <td><span class='pill {{'paid' if a.status=='Present' else 'pending' if a.status=='Half-day' else 'absent'}}'><span class='dot'></span> {{a.status}}</span></td>
-          <td>₹{{'%.2f'|format(selected_site.wage if a.status=='Present' else selected_site.wage * 0.5 if a.status=='Half-day' else 0)}}</td>
-          <td>{% if a.settlement_date %}<span class='pill paid'><span class='dot'></span> Settled ({{a.settlement_date}})</span>{% else %}<span class='pill pending'><span class='dot'></span> Non-settled</span>{% endif %}</td>
+          <td class='td-primary' data-label='Date'><b>{{a.work_date}}</b></td>
+          <td data-label='Status'><span class='pill {{'paid' if a.status=='Present' else 'pending' if a.status=='Half-day' else 'absent'}}'><span class='dot'></span> {{a.status}}</span></td>
+          <td data-label='Wage credit'><b>₹{{'%.2f'|format(selected_site.wage if a.status=='Present' else selected_site.wage * 0.5 if a.status=='Half-day' else 0)}}</b></td>
+          <td data-label='Settlement'>{% if a.settlement_date %}<span class='pill paid'><span class='dot'></span> Settled ({{a.settlement_date}})</span>{% else %}<span class='pill pending'><span class='dot'></span> Non-settled</span>{% endif %}</td>
         </tr>
         {% else %}
         <tr><td colspan='4' class='empty'>No attendance records at {{selected_site.owner_name}} for this period.</td></tr>
