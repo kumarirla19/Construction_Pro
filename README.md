@@ -5,11 +5,11 @@ Responsive Python web application for desktop and mobile browsers supporting **D
 - **Developer Console (`/developer`)**:
   - Add, edit, activate/deactivate, and delete **Construction Owners**
   - View platform-wide counts of owners, active workers, today's attendance, and worker logins
-  - Configure platform fallback Android SIM SMS Gateway (`/developer/sms-settings`) and developer account (`/developer/account`)
+  - Configure Android SIM SMS Gateway (`/developer/sms-settings`, developer-only) and developer account (`/developer/account`)
 - **Construction Owner Workspace (`/owner`)**:
   - Isolated per-owner dashboard showing only that construction's workers, attendance, and wage totals
   - Add workers with a new login OR link an existing worker account (by username or phone) so workers working across multiple constructions see everything under one login
-  - Daily attendance (Present, Half-day, Absent) and incremental/weekly wage settlements with per-owner Android SIM SMS alerts (`/owner/sms-settings`)
+  - Daily attendance (Present, Half-day, Absent) and incremental/weekly wage settlements with automatic SMS alerts via the platform gateway
   - Owner account management (`/owner/account`)
 - **Multi-Construction Worker Portal (`/worker`)**:
   - Overall summary across all active constructions the worker works for

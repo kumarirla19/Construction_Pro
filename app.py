@@ -438,54 +438,19 @@ def _parse_sms_rows(rows, use_env=True):
     }
 
 
-def get_sms_config(owner_id=None, fallback=True):
+def get_sms_config():
     with conn() as c:
-        if owner_id:
-            owner_rows = {
-                r['key']: r['value']
-                for r in c.execute('SELECT key, value FROM owner_settings WHERE owner_id=?', (owner_id,)).fetchall()
-            }
-            owner_cfg = _parse_sms_rows(owner_rows, use_env=False)
-            if owner_cfg['url'] or not fallback:
-                return owner_cfg
         global_rows = {r['key']: r['value'] for r in c.execute('SELECT key, value FROM app_settings').fetchall()}
     return _parse_sms_rows(global_rows, use_env=True)
 
 
-def save_sms_config(cfg, owner_id=None):
+def save_sms_config(cfg):
     with conn() as c:
-        if owner_id:
-            for k, v in cfg.items():
-                c.execute(
-                    'INSERT INTO owner_settings(owner_id, key, value) VALUES(?, ?, ?) ON CONFLICT(owner_id, key) DO UPDATE SET value=excluded.value',
-                    (owner_id, k, v),
-                )
-        else:
-            for k, v in cfg.items():
-                c.execute(
-                    'INSERT INTO app_settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-                    (k, v),
-                )
-
-
-def resolve_sms_owner_for_user(c, user_row):
-    if not user_row:
-        return None
-    if user_row['role'] == 'owner':
-        return user_row['owner_id']
-    if user_row['role'] == 'worker':
-        rows = c.execute(
-            """SELECT w.owner_id
-               FROM workers w
-               JOIN owners o ON o.id = w.owner_id
-               JOIN owner_settings os ON os.owner_id = o.id AND os.key='sms_gateway_url' AND trim(os.value) <> ''
-               WHERE w.user_id=? AND w.active=1 AND o.active=1
-               ORDER BY w.id LIMIT 1""",
-            (user_row['id'],),
-        ).fetchall()
-        if rows:
-            return rows[0]['owner_id']
-    return None
+        for k, v in cfg.items():
+            c.execute(
+                'INSERT INTO app_settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+                (k, v),
+            )
 
 
 def normalize_phone_digits(phone):
@@ -523,8 +488,8 @@ def store_otp(user_id, purpose):
     return otp
 
 
-def send_sms(phone, message, owner_id=None):
-    cfg = get_sms_config(owner_id=owner_id, fallback=True)
+def send_sms(phone, message):
+    cfg = get_sms_config()
     url = cfg['url']
     if not url:
         raise RuntimeError('Android SIM Gateway URL is not configured')
@@ -687,7 +652,7 @@ def ui_icon(name, size=16):
     )
 
 
-BASE = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'><title>{% block title %}{{app_brand}}{% endblock %}</title><link href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css' rel='stylesheet'><link href='{{url_for('static',filename='style.css',v='5')}}' rel='stylesheet'></head><body><nav class='navbar navbar-expand-lg navbar-dark topbar'><div class='container-fluid px-3 px-lg-4'><a class='navbar-brand fw-bold' href='{{url_for('home')}}'><span class='brandmark'>{{ui_icon('building', 18)|safe}}</span> <span class='brand-text'>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}}{% else %}{{app_brand}}{% endif %}</span></a>{% if session.get('user_id') %}<div class='d-flex d-lg-none align-items-center gap-2'><span class='role-badge'>{{session.get('role')}}</span>{% if session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% elif session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% endif %}<form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn' aria-label='Sign out'>{{ui_icon('logout', 15)|safe}}</button></form></div><div class='collapse navbar-collapse d-none d-lg-flex' id='nav'><div class='navbar-nav me-auto'>{% if session.get('role')=='developer' %}<a class='nav-link {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 15)|safe}} Construction Owners</a><a class='nav-link {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 15)|safe}} Add Owner</a><a class='nav-link {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 15)|safe}} SMS Gateway</a>{% elif session.get('role')=='owner' %}<a class='nav-link {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 15)|safe}} Dashboard</a><a class='nav-link {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 15)|safe}} Add worker</a><a class='nav-link {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 15)|safe}} Attendance</a><a class='nav-link {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 15)|safe}} Settlements</a><a class='nav-link {% if request.endpoint=="owner_sms_settings" %}active{% endif %}' href='{{url_for('owner_sms_settings')}}'>{{ui_icon('message', 15)|safe}} SMS Gateway</a>{% else %}<a class='nav-link {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 15)|safe}} My Constructions</a>{% endif %}</div><div class='nav-user-bar'><span class='user-chip'><span class='role-badge'>{{session.get('role')}}</span><span>{{session.get('username')}}</span></span>{% if session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% elif session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% endif %}<a class='nav-action-btn warn' href='{{url_for('change_password')}}'>{{ui_icon('lock', 14)|safe}} Password</a><form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn'>{{ui_icon('logout', 14)|safe}} Sign out</button></form></div></div>{% endif %}</div></nav><main class='container-fluid page px-3 px-lg-4'>{% with ms=get_flashed_messages(with_categories=true) %}{% for cat,msg in ms %}<div class='alert alert-{{cat}} alert-dismissible fade show'>{{msg}}<button class='btn-close' data-bs-dismiss='alert'></button></div>{% endfor %}{% endwith %}{% block body %}{% endblock %}</main><footer class='footer'><div>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}} <span>· Powered by {{app_brand}}</span>{% else %}{{app_brand}} <span>· Multi-owner construction workforce platform</span>{% endif %}</div><span>Workforce · Attendance · Settlements</span></footer>{% if session.get('user_id') %}<nav class='mobile-bottom-nav d-lg-none' aria-label='Mobile navigation'>{% if session.get('role')=='developer' %}<a class='mbn-item {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 19)|safe}}<span>Owners</span></a><a class='mbn-item {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 19)|safe}}<span>Add Owner</span></a><a class='mbn-item {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 19)|safe}}<span>SMS</span></a><a class='mbn-item {% if request.endpoint in ("developer_account","change_password") %}active{% endif %}' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 19)|safe}}<span>Account</span></a>{% elif session.get('role')=='owner' %}<a class='mbn-item {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 19)|safe}}<span>Home</span></a><a class='mbn-item {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 19)|safe}}<span>Worker</span></a><a class='mbn-item {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 19)|safe}}<span>Attend</span></a><a class='mbn-item {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 19)|safe}}<span>Settle</span></a><a class='mbn-item {% if request.endpoint in ("owner_sms_settings","owner_account","change_password") %}active{% endif %}' href='{{url_for('owner_sms_settings')}}'>{{ui_icon('message', 19)|safe}}<span>SMS</span></a>{% else %}<a class='mbn-item {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 19)|safe}}<span>Sites</span></a><a class='mbn-item {% if request.endpoint=="change_password" %}active{% endif %}' href='{{url_for('change_password')}}'>{{ui_icon('lock', 19)|safe}}<span>Password</span></a>{% endif %}</nav>{% endif %}<script src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js'></script><script>
+BASE = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'><title>{% block title %}{{app_brand}}{% endblock %}</title><link href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css' rel='stylesheet'><link href='{{url_for('static',filename='style.css',v='5')}}' rel='stylesheet'></head><body><nav class='navbar navbar-expand-lg navbar-dark topbar'><div class='container-fluid px-3 px-lg-4'><a class='navbar-brand fw-bold' href='{{url_for('home')}}'><span class='brandmark'>{{ui_icon('building', 18)|safe}}</span> <span class='brand-text'>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}}{% else %}{{app_brand}}{% endif %}</span></a>{% if session.get('user_id') %}<div class='d-flex d-lg-none align-items-center gap-2'><span class='role-badge'>{{session.get('role')}}</span>{% if session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% elif session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% endif %}<form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn' aria-label='Sign out'>{{ui_icon('logout', 15)|safe}}</button></form></div><div class='collapse navbar-collapse d-none d-lg-flex' id='nav'><div class='navbar-nav me-auto'>{% if session.get('role')=='developer' %}<a class='nav-link {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 15)|safe}} Construction Owners</a><a class='nav-link {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 15)|safe}} Add Owner</a><a class='nav-link {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 15)|safe}} SMS Gateway</a>{% elif session.get('role')=='owner' %}<a class='nav-link {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 15)|safe}} Dashboard</a><a class='nav-link {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 15)|safe}} Add worker</a><a class='nav-link {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 15)|safe}} Attendance</a><a class='nav-link {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 15)|safe}} Settlements</a>{% else %}<a class='nav-link {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 15)|safe}} My Constructions</a>{% endif %}</div><div class='nav-user-bar'><span class='user-chip'><span class='role-badge'>{{session.get('role')}}</span><span>{{session.get('username')}}</span></span>{% if session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% elif session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% endif %}<a class='nav-action-btn warn' href='{{url_for('change_password')}}'>{{ui_icon('lock', 14)|safe}} Password</a><form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn'>{{ui_icon('logout', 14)|safe}} Sign out</button></form></div></div>{% endif %}</div></nav><main class='container-fluid page px-3 px-lg-4'>{% with ms=get_flashed_messages(with_categories=true) %}{% for cat,msg in ms %}<div class='alert alert-{{cat}} alert-dismissible fade show'>{{msg}}<button class='btn-close' data-bs-dismiss='alert'></button></div>{% endfor %}{% endwith %}{% block body %}{% endblock %}</main><footer class='footer'><div>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}} <span>· Powered by {{app_brand}}</span>{% else %}{{app_brand}} <span>· Multi-owner construction workforce platform</span>{% endif %}</div><span>Workforce · Attendance · Settlements</span></footer>{% if session.get('user_id') %}<nav class='mobile-bottom-nav d-lg-none' aria-label='Mobile navigation'>{% if session.get('role')=='developer' %}<a class='mbn-item {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 19)|safe}}<span>Owners</span></a><a class='mbn-item {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 19)|safe}}<span>Add Owner</span></a><a class='mbn-item {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 19)|safe}}<span>SMS</span></a><a class='mbn-item {% if request.endpoint in ("developer_account","change_password") %}active{% endif %}' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 19)|safe}}<span>Account</span></a>{% elif session.get('role')=='owner' %}<a class='mbn-item {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 19)|safe}}<span>Home</span></a><a class='mbn-item {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 19)|safe}}<span>Worker</span></a><a class='mbn-item {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 19)|safe}}<span>Attend</span></a><a class='mbn-item {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 19)|safe}}<span>Settle</span></a><a class='mbn-item {% if request.endpoint in ("owner_account","change_password") %}active{% endif %}' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 19)|safe}}<span>Account</span></a>{% else %}<a class='mbn-item {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 19)|safe}}<span>Sites</span></a><a class='mbn-item {% if request.endpoint=="change_password" %}active{% endif %}' href='{{url_for('change_password')}}'>{{ui_icon('lock', 19)|safe}}<span>Password</span></a>{% endif %}</nav>{% endif %}<script src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js'></script><script>
 function initWorkerSearch(opts) {
   const input = document.getElementById(opts.inputId);
   if (!input) return;
@@ -1409,7 +1374,7 @@ FORGOT_NEWPWD = """{% extends 'base.html' %}{% block title %}Set New Password ·
 
 CHANGE_PWD = """{% extends 'base.html' %}{% block title %}Change Password · {{app_brand}}{% endblock %}{% block body %}<div class='heading'><div><div class='eyebrow'>{{ui_icon('shield', 12)|safe}} SECURITY</div><h1>Change Password</h1><p>Verify via Android SIM SMS OTP sent to your registered mobile number.</p></div><a class='btn btn-outline-secondary' href='{{url_for("home")}}'>{{ui_icon('arrow_left', 15)|safe}} Back</a></div><div class='panel form-panel'><div class='stepper'><span class='step-pill {% if step=="request" %}active{% else %}done{% endif %}'>1. Send OTP</span><span class='step-pill {% if step=="verify" %}active{% elif step=="newpwd" %}done{% endif %}'>2. Verify Code</span><span class='step-pill {% if step=="newpwd" %}active{% endif %}'>3. New Password</span></div>{% if step=='request' %}<h2 class='form-section'>{{ui_icon('phone', 17)|safe}} Step 1 — Send Verification OTP</h2><p class='text-muted mb-3'>We will send a 6-digit OTP via Android SIM Gateway to your registered phone <b>{{masked_phone}}</b>.</p><form method='post'><input type='hidden' name='step' value='request'><button class='btn btn-primary' {% if not has_phone %}disabled{% endif %}>{{ui_icon('send', 15)|safe}} Send OTP to {{masked_phone}}</button></form>{% elif step=='verify' %}<h2 class='form-section'>{{ui_icon('shield', 17)|safe}} Step 2 — Enter Verification OTP</h2><p class='text-muted mb-3'>An SMS with a 6-digit code was sent to <b>{{masked_phone}}</b>. Valid for {{otp_minutes}} minutes.</p><form method='post' class='mt-3'><input type='hidden' name='step' value='verify'><label class='form-label'>Enter the 6-digit OTP</label><input name='otp' type='text' class='form-control otp-input' required maxlength='6' placeholder='_ _ _ _ _ _' inputmode='numeric' pattern='[0-9]{6}' autofocus><div class='d-flex gap-2 mt-3'><button class='btn btn-primary btn-arrow'>Verify OTP {{ui_icon('arrow_right', 15)|safe}}</button><a class='btn btn-light' href='{{url_for("change_password")}}'>Resend OTP</a></div></form>{% elif step=='newpwd' %}<h2 class='form-section'>{{ui_icon('lock', 17)|safe}} Step 3 — Set New Password</h2><form method='post'><input type='hidden' name='step' value='newpwd'><input type='hidden' name='token' value='{{token}}'><div class='row g-3'><div class='col-md-6'><label class='form-label'>New Password (8+ characters)</label><div class='input-group'><input type='password' id='cp1' name='password' class='form-control' minlength='8' required><button class='btn btn-outline-secondary' type='button' onclick='const i=document.getElementById("cp1");i.type=i.type==="password"?"text":"password";this.textContent=i.type==="password"?"Show":"Hide";'>Show</button></div></div><div class='col-md-6'><label class='form-label'>Confirm Password</label><input type='password' id='cp2' name='confirm' class='form-control' minlength='8' required></div></div><button class='btn btn-success mt-4'>{{ui_icon('check', 16)|safe}} Save New Password</button></form>{% endif %}</div>{% endblock %}"""
 
-OWNER_ACCOUNT = """{% extends 'base.html' %}{% block title %}Owner Account · {{owner.name}}{% endblock %}{% block body %}<div class='heading'><div><div class='eyebrow'>{{ui_icon('settings', 12)|safe}} {{owner.code}} · ACCOUNT</div><h1>Owner account</h1><p>Manage your construction owner username, company display name, and OTP phone number.</p></div><a class='btn btn-outline-secondary' href='{{url_for("owner_home")}}'>{{ui_icon('arrow_left', 15)|safe}} Dashboard</a></div><div class='panel form-panel mb-4'><h2 class='form-section'>{{ui_icon('building', 17)|safe}} Construction &amp; Login Profile</h2><form method='post'><div class='row g-3 mb-3'><div class='col-md-6'><label class='form-label' for='cname'>Construction Name</label><input id='cname' name='construction_name' class='form-control' value='{{owner.name}}' required></div><div class='col-md-6'><label class='form-label' for='oname'>Owner Full Name</label><input id='oname' name='owner_name' class='form-control' value='{{owner.owner_name}}' required></div></div><div class='mb-3'><label class='form-label' for='username'>Owner username</label><input id='username' name='username' class='form-control' value='{{username}}' autocomplete='username' required></div><div class='mb-3'><label class='form-label' for='phone'>Owner mobile number (for OTP)</label><input id='phone' name='phone' type='tel' class='form-control' value='{{phone or ""}}' placeholder='e.g. 9392058905' required><div class='form-text'>OTP codes for changing or resetting your owner password will be sent to this number via Android SIM Gateway.</div></div><div class='mb-3'><label class='form-label' for='current-password'>Current password (required to save)</label><input id='current-password' name='current_password' type='password' class='form-control' autocomplete='current-password' required></div><button class='btn btn-primary'>{{ui_icon('check', 16)|safe}} Save account details</button></form></div><div class='panel form-panel'><h2 class='form-section'>{{ui_icon('lock', 17)|safe}} Password &amp; SMS Gateway</h2><p class='muted mb-3'>Changing your password requires a 6-digit OTP sent to your registered phone via Android SIM Gateway.</p><div class='d-flex gap-2 flex-wrap'><a class='btn btn-warning' href='{{url_for("change_password")}}'>{{ui_icon('lock', 15)|safe}} Change Password via OTP</a><a class='btn btn-outline-primary' href='{{url_for("owner_sms_settings")}}'>{{ui_icon('message', 15)|safe}} Configure Android SIM Gateway</a></div></div>{% endblock %}"""
+OWNER_ACCOUNT = """{% extends 'base.html' %}{% block title %}Owner Account · {{owner.name}}{% endblock %}{% block body %}<div class='heading'><div><div class='eyebrow'>{{ui_icon('settings', 12)|safe}} {{owner.code}} · ACCOUNT</div><h1>Owner account</h1><p>Manage your construction owner username, company display name, and OTP phone number.</p></div><a class='btn btn-outline-secondary' href='{{url_for("owner_home")}}'>{{ui_icon('arrow_left', 15)|safe}} Dashboard</a></div><div class='panel form-panel mb-4'><h2 class='form-section'>{{ui_icon('building', 17)|safe}} Construction &amp; Login Profile</h2><form method='post'><div class='row g-3 mb-3'><div class='col-md-6'><label class='form-label' for='cname'>Construction Name</label><input id='cname' name='construction_name' class='form-control' value='{{owner.name}}' required></div><div class='col-md-6'><label class='form-label' for='oname'>Owner Full Name</label><input id='oname' name='owner_name' class='form-control' value='{{owner.owner_name}}' required></div></div><div class='mb-3'><label class='form-label' for='username'>Owner username</label><input id='username' name='username' class='form-control' value='{{username}}' autocomplete='username' required></div><div class='mb-3'><label class='form-label' for='phone'>Owner mobile number (for OTP)</label><input id='phone' name='phone' type='tel' class='form-control' value='{{phone or ""}}' placeholder='e.g. 9392058905' required><div class='form-text'>OTP codes for changing or resetting your owner password will be sent to this number via Android SIM Gateway.</div></div><div class='mb-3'><label class='form-label' for='current-password'>Current password (required to save)</label><input id='current-password' name='current_password' type='password' class='form-control' autocomplete='current-password' required></div><button class='btn btn-primary'>{{ui_icon('check', 16)|safe}} Save account details</button></form></div><div class='panel form-panel'><h2 class='form-section'>{{ui_icon('lock', 17)|safe}} Password Security</h2><p class='muted mb-3'>Changing your password requires a 6-digit OTP sent to your registered phone via Android SIM Gateway.</p><div class='d-flex gap-2 flex-wrap'><a class='btn btn-warning' href='{{url_for("change_password")}}'>{{ui_icon('lock', 15)|safe}} Change Password via OTP</a></div></div>{% endblock %}"""
 
 SMS_SETTINGS = """{% extends 'base.html' %}{% block title %}Android SIM SMS Gateway · {{app_brand}}{% endblock %}{% block body %}
 <div class='heading'>
@@ -1595,10 +1560,8 @@ def forgot_password():
             else:
                 flash('If this phone is registered, an OTP will be sent by SMS.', 'info')
             return render(FORGOT_PHONE_SMS)
-        with conn() as c:
-            sms_owner_id = resolve_sms_owner_for_user(c, u)
-        if not get_sms_config(owner_id=sms_owner_id, fallback=True)['url']:
-            flash('Android SIM SMS gateway is not configured. Contact the administrator; no OTP was generated.', 'danger')
+        if not get_sms_config()['url']:
+            flash('Android SIM SMS gateway is not configured. Contact the developer; no OTP was generated.', 'danger')
             return render(FORGOT_PHONE_SMS)
         target_phone = u['resolved_phone'] or phone
         otp = store_otp(u['id'], 'reset')
@@ -1606,7 +1569,6 @@ def forgot_password():
             send_sms(
                 target_phone,
                 f'{APP_BRAND}: Your password reset OTP is {otp}. Valid for {OTP_EXPIRY_MINUTES} minutes.',
-                owner_id=sms_owner_id,
             )
         except (HTTPError, URLError, OSError, RuntimeError, ValueError):
             app.logger.exception('Failed to send password reset OTP by SMS')
@@ -1668,7 +1630,6 @@ def change_password():
     with conn() as c:
         u = c.execute('SELECT * FROM users WHERE id=?', (user_id,)).fetchone()
         phone = get_user_phone(c, u)
-        sms_owner_id = resolve_sms_owner_for_user(c, u)
     if not phone and role == 'owner':
         flash('Add your owner mobile phone number first so verification OTPs can be sent via Android SIM Gateway.', 'warning')
         return redirect(url_for('owner_account'))
@@ -1676,13 +1637,13 @@ def change_password():
         flash('Add your developer mobile phone number first so verification OTPs can be sent via SMS Gateway.', 'warning')
         return redirect(url_for('developer_account'))
     masked_phone = mask_phone(phone) if phone else 'N/A'
-    sms_ready = bool(get_sms_config(owner_id=sms_owner_id, fallback=True)['url'])
+    sms_ready = bool(get_sms_config()['url'])
 
     if request.method == 'GET':
         if not phone:
             flash('No phone number linked to your account. Ask your construction owner to add your phone first.', 'warning')
         elif not sms_ready:
-            msg = 'Android SIM SMS gateway is not configured. Configure it in SMS Gateway settings first.' if role in ('developer', 'owner') else 'SMS gateway is not configured. Contact your construction owner.'
+            msg = 'Android SIM SMS gateway is not configured. Configure it in SMS Gateway settings first.' if role == 'developer' else 'Android SIM SMS gateway is not configured. Contact the developer.'
             flash(msg, 'warning')
         return render(CHANGE_PWD, step='request', masked_phone=masked_phone, has_phone=bool(phone), token=None)
 
@@ -1692,7 +1653,7 @@ def change_password():
             flash('Cannot send OTP: no phone number linked to this account.', 'danger')
             return render(CHANGE_PWD, step='request', masked_phone=masked_phone, has_phone=False, token=None)
         if not sms_ready:
-            msg = 'Android SIM SMS gateway is not configured. Configure it in SMS Gateway settings first.' if role in ('developer', 'owner') else 'SMS gateway is not configured. Contact your construction owner.'
+            msg = 'Android SIM SMS gateway is not configured. Configure it in SMS Gateway settings first.' if role == 'developer' else 'Android SIM SMS gateway is not configured. Contact the developer.'
             flash(msg, 'danger')
             return render(CHANGE_PWD, step='request', masked_phone=masked_phone, has_phone=True, token=None)
         session.pop('chpwd_token', None)
@@ -1701,7 +1662,6 @@ def change_password():
             send_sms(
                 phone,
                 f'{APP_BRAND}: Your password change OTP is {otp}. Valid for {OTP_EXPIRY_MINUTES} minutes. Do not share.',
-                owner_id=sms_owner_id,
             )
         except (HTTPError, URLError, OSError, RuntimeError, ValueError) as exc:
             app.logger.exception('Failed to send password change OTP via Android SIM Gateway')
@@ -1942,11 +1902,54 @@ def developer_account():
 @app.route('/developer/sms-settings', methods=['GET', 'POST'])
 @protect('developer')
 def developer_sms_settings():
-    return _handle_sms_settings(
-        owner_id=None,
+    if request.method == 'POST':
+        action = request.form.get('action', 'save')
+        if action == 'test':
+            test_phone = (request.form.get('test_phone') or '').strip()
+            if not test_phone:
+                flash('Enter a test mobile number.', 'danger')
+                return redirect(url_for('developer_sms_settings'))
+            try:
+                send_sms(test_phone, f'{APP_BRAND}: Test SMS from Android SIM Gateway is working!')
+                flash(f'Test SMS sent successfully to {test_phone}!', 'success')
+            except (HTTPError, URLError, OSError, RuntimeError, ValueError) as exc:
+                app.logger.exception('Test SMS failed')
+                flash(f'Test SMS failed: {exc}', 'danger')
+            return redirect(url_for('developer_sms_settings'))
+
+        mode = (request.form.get('mode') or 'traccar').strip().lower()
+        if mode not in SMS_GATEWAY_MODES:
+            mode = 'traccar'
+        url = (request.form.get('url') or '').strip()
+        token = (request.form.get('token') or '').strip()
+        username = (request.form.get('username') or '').strip()
+        password = (request.form.get('password') or '').strip()
+        country_code = (request.form.get('country_code') or '+91').strip() or '+91'
+        sim_slot = (request.form.get('sim_slot') or '').strip()
+        if sim_slot not in ('', '1', '2'):
+            sim_slot = ''
+        if not url:
+            flash('Gateway Endpoint URL is required.', 'danger')
+            return redirect(url_for('developer_sms_settings'))
+        save_sms_config({
+            'sms_gateway_mode': mode,
+            'sms_gateway_url': url,
+            'sms_gateway_token': token,
+            'sms_gateway_user': username,
+            'sms_gateway_pass': password,
+            'sms_country_code': country_code,
+            'sms_sim_slot': sim_slot,
+        })
+        flash('Android SIM SMS Gateway settings saved.', 'success')
+        return redirect(url_for('developer_sms_settings'))
+
+    return render(
+        SMS_SETTINGS,
+        cfg=get_sms_config(),
+        modes=SMS_GATEWAY_MODES,
         back_url=url_for('developer_home'),
-        scope_note='Configure the platform default Android SIM SMS Gateway (used by developer and as fallback for construction owners).',
-        redirect_endpoint='developer_sms_settings',
+        scope_note='Configure the platform Android SIM SMS Gateway (developer-only) for all password OTPs and worker wage settlement alerts.',
+        fallback_available=False,
     )
 
 
@@ -1993,72 +1996,6 @@ def owner_account():
     session['owner_name'] = cname
     flash('Owner account details updated successfully.', 'success')
     return redirect(url_for('owner_account'))
-
-
-@app.route('/owner/sms-settings', methods=['GET', 'POST'])
-@protect('owner')
-def owner_sms_settings():
-    return _handle_sms_settings(
-        owner_id=session['owner_id'],
-        back_url=url_for('owner_home'),
-        scope_note='Configure your construction site Android SIM gateway for password OTPs and worker wage settlement alerts.',
-        redirect_endpoint='owner_sms_settings',
-    )
-
-
-def _handle_sms_settings(owner_id, back_url, scope_note, redirect_endpoint):
-    if request.method == 'POST':
-        action = request.form.get('action', 'save')
-        if action == 'test':
-            test_phone = (request.form.get('test_phone') or '').strip()
-            if not test_phone:
-                flash('Enter a test mobile number.', 'danger')
-                return redirect(url_for(redirect_endpoint))
-            try:
-                brand = session.get('owner_name') or APP_BRAND
-                send_sms(test_phone, f'{brand}: Test SMS from Android SIM Gateway is working!', owner_id=owner_id)
-                flash(f'Test SMS sent successfully to {test_phone}!', 'success')
-            except (HTTPError, URLError, OSError, RuntimeError, ValueError) as exc:
-                app.logger.exception('Test SMS failed')
-                flash(f'Test SMS failed: {exc}', 'danger')
-            return redirect(url_for(redirect_endpoint))
-
-        mode = (request.form.get('mode') or 'traccar').strip().lower()
-        if mode not in SMS_GATEWAY_MODES:
-            mode = 'traccar'
-        url = (request.form.get('url') or '').strip()
-        token = (request.form.get('token') or '').strip()
-        username = (request.form.get('username') or '').strip()
-        password = (request.form.get('password') or '').strip()
-        country_code = (request.form.get('country_code') or '+91').strip() or '+91'
-        sim_slot = (request.form.get('sim_slot') or '').strip()
-        if sim_slot not in ('', '1', '2'):
-            sim_slot = ''
-        if not url:
-            flash('Gateway Endpoint URL is required.', 'danger')
-            return redirect(url_for(redirect_endpoint))
-        save_sms_config({
-            'sms_gateway_mode': mode,
-            'sms_gateway_url': url,
-            'sms_gateway_token': token,
-            'sms_gateway_user': username,
-            'sms_gateway_pass': password,
-            'sms_country_code': country_code,
-            'sms_sim_slot': sim_slot,
-        }, owner_id=owner_id)
-        flash('Android SIM SMS Gateway settings saved.', 'success')
-        return redirect(url_for(redirect_endpoint))
-
-    cfg = get_sms_config(owner_id=owner_id, fallback=False)
-    fallback_available = bool(owner_id and not cfg['url'] and get_sms_config(owner_id=None, fallback=True)['url'])
-    return render(
-        SMS_SETTINGS,
-        cfg=cfg,
-        modes=SMS_GATEWAY_MODES,
-        back_url=back_url,
-        scope_note=scope_note,
-        fallback_available=fallback_available,
-    )
 
 
 @app.route('/owner')
@@ -2380,7 +2317,7 @@ def settlements():
             worker_phone = (w['phone'] or '').strip()
             if not worker_phone:
                 flash(f'No phone number saved for {w["name"]}, so settlement SMS was not sent.', 'warning')
-            elif not get_sms_config(owner_id=owner_id, fallback=True)['url']:
+            elif not get_sms_config()['url']:
                 flash('Android SIM SMS Gateway is not configured, so settlement SMS was not sent.', 'warning')
             else:
                 range_txt = f'{from_date} to {to_date}' if (from_date and to_date and from_date != to_date) else (from_date or period)
@@ -2389,7 +2326,7 @@ def settlements():
                     f"for {days:.1f} day(s) ({range_txt}) have been settled on {settled}."
                 )
                 try:
-                    send_sms(worker_phone, sms_msg, owner_id=owner_id)
+                    send_sms(worker_phone, sms_msg)
                     flash(f'Settlement SMS sent to {w["name"]} ({mask_phone(worker_phone)}).', 'info')
                 except (HTTPError, URLError, OSError, RuntimeError, ValueError) as exc:
                     app.logger.exception('Failed to send settlement SMS')
