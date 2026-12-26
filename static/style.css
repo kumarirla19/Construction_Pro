@@ -664,6 +664,59 @@ hr {
   font-size: 13px;
 }
 
+/* DD/MM/YYYY Date Picker Overlay */
+.date-dmy-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  min-width: 140px;
+}
+
+.app-table .date-dmy-wrap {
+  max-width: 175px;
+}
+
+.date-dmy-display {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 12px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.date-dmy-text.is-empty {
+  color: #71717a;
+}
+
+.date-dmy-icon {
+  display: inline-flex;
+  align-items: center;
+  color: #fbbf24;
+  flex-shrink: 0;
+}
+
+.date-dmy-native {
+  position: absolute !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  opacity: 0 !important;
+  cursor: pointer !important;
+  z-index: 2;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+
+.date-dmy-wrap:focus-within .date-dmy-display {
+  border-color: #f59e0b;
+  box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.2);
+}
+
 .form-label,
 .form-check-label {
   font-size: 12.5px;

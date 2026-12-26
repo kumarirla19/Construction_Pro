@@ -32,6 +32,7 @@ APP_BRAND = 'Construction Pro'
 JOBS = ['Helper', 'Mason', 'Carpenter', 'Electrician', 'Plumber', 'Painter', 'Welder', 'Supervisor', 'Material Lifting', 'Other']
 STATUSES = ['Present', 'Half-day', 'Absent']
 OTP_EXPIRY_MINUTES = 10
+DEV_LOGIN_OTP_PHONE = os.getenv('DEV_LOGIN_OTP_PHONE', '9392058905').strip() or '9392058905'
 SMS_GATEWAY_MODES = {
     'traccar': 'Traccar SMS Gateway (Android SIM)',
     'smsgate': 'Android SMS Gateway (sms-gate.app)',
@@ -363,6 +364,10 @@ def protect(*roles):
                 return redirect(url_for('login'))
             if role not in roles:
                 abort(403)
+            if role == 'developer' and not session.get('dev_otp_verified'):
+                session.clear()
+                flash('Developer login requires OTP verification.', 'warning')
+                return redirect(url_for('login'))
             with conn() as c:
                 u = c.execute('SELECT * FROM users WHERE id=? AND role=?', (uid, role)).fetchone()
                 if not u:
@@ -554,6 +559,23 @@ def verify_otp(user_id, otp_input, purpose):
     return True
 
 
+def _send_dev_login_otp(user_id):
+    """Generate and send a 6-digit Developer login OTP to DEV_LOGIN_OTP_PHONE. Returns (ok, error_msg)."""
+    if not get_sms_config()['url']:
+        return False, 'Android SIM SMS gateway is not configured. Cannot send Developer login OTP.'
+    otp = store_otp(user_id, 'dev_login')
+    try:
+        send_sms(
+            DEV_LOGIN_OTP_PHONE,
+            f'{APP_BRAND}: Your Developer login OTP is {otp}. Valid for {OTP_EXPIRY_MINUTES} minutes. Do not share.',
+        )
+    except (HTTPError, URLError, OSError, RuntimeError, ValueError) as exc:
+        app.logger.exception('Failed to send Developer login OTP by SMS')
+        invalidate_otp(user_id, 'dev_login')
+        return False, f'Could not send Developer login OTP to {mask_phone(DEV_LOGIN_OTP_PHONE)}: {exc}'
+    return True, None
+
+
 def get_user_phone(c, user_row):
     if not user_row:
         return None
@@ -644,6 +666,18 @@ ICONS = {
 }
 
 
+@app.template_filter('dmy')
+def fmt_dmy(val):
+    """Format an ISO YYYY-MM-DD date string as DD/MM/YYYY for UI display."""
+    if not val:
+        return val or ''
+    s = str(val).strip()
+    try:
+        return datetime.strptime(s[:10], '%Y-%m-%d').strftime('%d/%m/%Y')
+    except ValueError:
+        return s
+
+
 def ui_icon(name, size=16):
     body = ICONS.get(name, ICONS['grid'])
     return (
@@ -652,7 +686,7 @@ def ui_icon(name, size=16):
     )
 
 
-BASE = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'><title>{% block title %}{{app_brand}}{% endblock %}</title><link href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css' rel='stylesheet'><link href='{{url_for('static',filename='style.css',v='7')}}' rel='stylesheet'></head><body><nav class='navbar navbar-expand-lg navbar-dark topbar'><div class='container-fluid px-3 px-lg-4'><a class='navbar-brand fw-bold' href='{{url_for('home')}}'><span class='brandmark'>{{ui_icon('building', 18)|safe}}</span> <span class='brand-text'>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}}{% else %}{{app_brand}}{% endif %}</span></a>{% if session.get('user_id') %}<div class='d-flex d-lg-none align-items-center gap-2'><span class='role-badge'>{{session.get('role')}}</span>{% if session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% elif session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% endif %}<form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn' aria-label='Sign out'>{{ui_icon('logout', 15)|safe}}</button></form></div><div class='collapse navbar-collapse d-none d-lg-flex' id='nav'><div class='navbar-nav me-auto'>{% if session.get('role')=='developer' %}<a class='nav-link {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 15)|safe}} Construction Owners</a><a class='nav-link {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 15)|safe}} Add Owner</a><a class='nav-link {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 15)|safe}} SMS Gateway</a>{% elif session.get('role')=='owner' %}<a class='nav-link {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 15)|safe}} Dashboard</a><a class='nav-link {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 15)|safe}} Add worker</a><a class='nav-link {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 15)|safe}} Attendance</a><a class='nav-link {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 15)|safe}} Settlements</a>{% else %}<a class='nav-link {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 15)|safe}} My Constructions</a>{% endif %}</div><div class='nav-user-bar'><span class='user-chip'><span class='role-badge'>{{session.get('role')}}</span><span>{{session.get('username')}}</span></span>{% if session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% elif session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% endif %}<a class='nav-action-btn warn' href='{{url_for('change_password')}}'>{{ui_icon('lock', 14)|safe}} Password</a><form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn'>{{ui_icon('logout', 14)|safe}} Sign out</button></form></div></div>{% endif %}</div></nav><main class='container-fluid page px-3 px-lg-4'>{% with ms=get_flashed_messages(with_categories=true) %}{% for cat,msg in ms %}<div class='alert alert-{{cat}} alert-dismissible fade show'>{{msg}}<button class='btn-close' data-bs-dismiss='alert'></button></div>{% endfor %}{% endwith %}{% block body %}{% endblock %}</main><footer class='footer'><div>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}} <span>· Powered by {{app_brand}}</span>{% else %}{{app_brand}} <span>· Multi-owner construction workforce platform</span>{% endif %}</div><span>Workforce · Attendance · Settlements</span></footer>{% if session.get('user_id') %}<nav class='mobile-bottom-nav d-lg-none' aria-label='Mobile navigation'>{% if session.get('role')=='developer' %}<a class='mbn-item {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 19)|safe}}<span>Owners</span></a><a class='mbn-item {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 19)|safe}}<span>Add Owner</span></a><a class='mbn-item {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 19)|safe}}<span>SMS</span></a><a class='mbn-item {% if request.endpoint in ("developer_account","change_password") %}active{% endif %}' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 19)|safe}}<span>Account</span></a>{% elif session.get('role')=='owner' %}<a class='mbn-item {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 19)|safe}}<span>Home</span></a><a class='mbn-item {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 19)|safe}}<span>Worker</span></a><a class='mbn-item {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 19)|safe}}<span>Attend</span></a><a class='mbn-item {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 19)|safe}}<span>Settle</span></a><a class='mbn-item {% if request.endpoint in ("owner_account","change_password") %}active{% endif %}' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 19)|safe}}<span>Account</span></a>{% else %}<a class='mbn-item {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 19)|safe}}<span>Sites</span></a><a class='mbn-item {% if request.endpoint=="change_password" %}active{% endif %}' href='{{url_for('change_password')}}'>{{ui_icon('lock', 19)|safe}}<span>Password</span></a>{% endif %}</nav>{% endif %}<script src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js'></script><script>
+BASE = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'><title>{% block title %}{{app_brand}}{% endblock %}</title><link href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css' rel='stylesheet'><link href='{{url_for('static',filename='style.css',v='8')}}' rel='stylesheet'></head><body><nav class='navbar navbar-expand-lg navbar-dark topbar'><div class='container-fluid px-3 px-lg-4'><a class='navbar-brand fw-bold' href='{{url_for('home')}}'><span class='brandmark'>{{ui_icon('building', 18)|safe}}</span> <span class='brand-text'>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}}{% else %}{{app_brand}}{% endif %}</span></a>{% if session.get('user_id') %}<div class='d-flex d-lg-none align-items-center gap-2'><span class='role-badge'>{{session.get('role')}}</span>{% if session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% elif session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% endif %}<form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn' aria-label='Sign out'>{{ui_icon('logout', 15)|safe}}</button></form></div><div class='collapse navbar-collapse d-none d-lg-flex' id='nav'><div class='navbar-nav me-auto'>{% if session.get('role')=='developer' %}<a class='nav-link {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 15)|safe}} Construction Owners</a><a class='nav-link {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 15)|safe}} Add Owner</a><a class='nav-link {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 15)|safe}} SMS Gateway</a>{% elif session.get('role')=='owner' %}<a class='nav-link {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 15)|safe}} Dashboard</a><a class='nav-link {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 15)|safe}} Add worker</a><a class='nav-link {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 15)|safe}} Attendance</a><a class='nav-link {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 15)|safe}} Settlements</a>{% else %}<a class='nav-link {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 15)|safe}} My Constructions</a>{% endif %}</div><div class='nav-user-bar'><span class='user-chip'><span class='role-badge'>{{session.get('role')}}</span><span>{{session.get('username')}}</span></span>{% if session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% elif session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% endif %}<a class='nav-action-btn warn' href='{{url_for('change_password')}}'>{{ui_icon('lock', 14)|safe}} Password</a><form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn'>{{ui_icon('logout', 14)|safe}} Sign out</button></form></div></div>{% endif %}</div></nav><main class='container-fluid page px-3 px-lg-4'>{% with ms=get_flashed_messages(with_categories=true) %}{% for cat,msg in ms %}<div class='alert alert-{{cat}} alert-dismissible fade show'>{{msg}}<button class='btn-close' data-bs-dismiss='alert'></button></div>{% endfor %}{% endwith %}{% block body %}{% endblock %}</main><footer class='footer'><div>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}} <span>· Powered by {{app_brand}}</span>{% else %}{{app_brand}} <span>· Multi-owner construction workforce platform</span>{% endif %}</div><span>Workforce · Attendance · Settlements</span></footer>{% if session.get('user_id') %}<nav class='mobile-bottom-nav d-lg-none' aria-label='Mobile navigation'>{% if session.get('role')=='developer' %}<a class='mbn-item {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 19)|safe}}<span>Owners</span></a><a class='mbn-item {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 19)|safe}}<span>Add Owner</span></a><a class='mbn-item {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 19)|safe}}<span>SMS</span></a><a class='mbn-item {% if request.endpoint in ("developer_account","change_password") %}active{% endif %}' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 19)|safe}}<span>Account</span></a>{% elif session.get('role')=='owner' %}<a class='mbn-item {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 19)|safe}}<span>Home</span></a><a class='mbn-item {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 19)|safe}}<span>Worker</span></a><a class='mbn-item {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 19)|safe}}<span>Attend</span></a><a class='mbn-item {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 19)|safe}}<span>Settle</span></a><a class='mbn-item {% if request.endpoint in ("owner_account","change_password") %}active{% endif %}' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 19)|safe}}<span>Account</span></a>{% else %}<a class='mbn-item {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 19)|safe}}<span>Sites</span></a><a class='mbn-item {% if request.endpoint=="change_password" %}active{% endif %}' href='{{url_for('change_password')}}'>{{ui_icon('lock', 19)|safe}}<span>Password</span></a>{% endif %}</nav>{% endif %}<script src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js'></script><script>
 function initWorkerSearch(opts) {
   const input = document.getElementById(opts.inputId);
   if (!input) return;
@@ -738,6 +772,52 @@ function initWorkerSearch(opts) {
       }
     }
     requestAnimationFrame(tick);
+  });
+})();
+
+(function initDmyDateInputs() {
+  const inputs = document.querySelectorAll('input[type="date"]');
+  inputs.forEach((input) => {
+    if (input.dataset.dmyReady) return;
+    input.dataset.dmyReady = '1';
+    const isSmall = input.classList.contains('form-control-sm');
+    const wrap = document.createElement('div');
+    wrap.className = 'date-dmy-wrap' + (isSmall ? ' date-dmy-sm' : '');
+    const display = document.createElement('div');
+    display.className = 'form-control date-dmy-display' + (isSmall ? ' form-control-sm' : '');
+    display.setAttribute('aria-hidden', 'true');
+    const textEl = document.createElement('span');
+    textEl.className = 'date-dmy-text';
+    const iconWrap = document.createElement('span');
+    iconWrap.className = 'date-dmy-icon';
+    iconWrap.innerHTML = "<svg width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><rect width='18' height='18' x='3' y='4' rx='2' ry='2'/><line x1='16' x2='16' y1='2' y2='6'/><line x1='8' x2='8' y1='2' y2='6'/><line x1='3' x2='21' y1='10' y2='10'/></svg>";
+    display.appendChild(textEl);
+    display.appendChild(iconWrap);
+
+    input.parentNode.insertBefore(wrap, input);
+    wrap.appendChild(display);
+    wrap.appendChild(input);
+    input.classList.add('date-dmy-native');
+
+    function sync() {
+      const v = (input.value || '').trim();
+      const parts = v.split('-');
+      if (parts.length === 3 && parts[0].length === 4) {
+        textEl.textContent = parts[2] + '/' + parts[1] + '/' + parts[0];
+        textEl.classList.remove('is-empty');
+      } else {
+        textEl.textContent = 'dd/mm/yyyy';
+        textEl.classList.add('is-empty');
+      }
+    }
+    input.addEventListener('change', sync);
+    input.addEventListener('input', sync);
+    input.addEventListener('click', () => {
+      try {
+        if (typeof input.showPicker === 'function') input.showPicker();
+      } catch (_) {}
+    });
+    sync();
   });
 })();
 </script>{% block scripts %}{% endblock %}</body></html>"""
@@ -904,10 +984,10 @@ OWNER_DASH = """{% extends 'base.html' %}
             {% if w.unsettled_days > 0 %}
             <span class='pill pending'><span class='dot'></span> Not settled</span>
             <small class='d-block mt-1 muted'>Pending: ₹{{'%.2f'|format(w.unsettled_earned or 0)}}</small>
-            {% if w.latest_settlement_date %}<small class='d-block muted'>Prev settled: {{w.latest_settlement_date}}</small>{% endif %}
+            {% if w.latest_settlement_date %}<small class='d-block muted'>Prev settled: {{w.latest_settlement_date|dmy}}</small>{% endif %}
             {% elif w.settled_count > 0 %}
             <span class='pill paid'><span class='dot'></span> Settled</span>
-            <small class='d-block mt-1 muted'>{{w.latest_settlement_date}}{% if w.settled_count > 1 %} ({{w.settled_count}}x){% endif %}</small>
+            <small class='d-block mt-1 muted'>{{w.latest_settlement_date|dmy}}{% if w.settled_count > 1 %} ({{w.settled_count}}x){% endif %}</small>
             {% else %}
             <span class='pill pending'><span class='dot'></span> Not settled</span>
             {% endif %}
@@ -991,7 +1071,7 @@ ATTEND = """{% extends 'base.html' %}
   <div class='panelhead'>
     <div>
       <h2>Worker attendance</h2>
-      <p>{{day}} · {% if not workers %}Add workers first.{% elif is_past %}Past date is read-only; attendance cannot be marked for past dates.{% elif has_unmarked %}Select status and save attendance separately for each worker.{% else %}All active workers are already marked and locked for today.{% endif %}</p>
+      <p>{{day|dmy}} · {% if not workers %}Add workers first.{% elif is_past %}Past date is read-only; attendance cannot be marked for past dates.{% elif has_unmarked %}Select status and save attendance separately for each worker.{% else %}All active workers are already marked and locked for today.{% endif %}</p>
     </div>
     <div class='panelhead-actions'>
       <div class='payroll-search'>
@@ -1013,7 +1093,7 @@ ATTEND = """{% extends 'base.html' %}
           <td class='td-primary' data-label=''><div><b>{{w.name}}</b><small class='d-block mt-1'><span class='code-chip'>{{w.code}}</span></small></div></td>
           <td data-label='Job'>{{w.job}}</td>
           <td data-label='Daily wage'>₹{{'%.2f'|format(w.wage)}}</td>
-          <td data-label='Wage status'>{% if w.settlement_id %}<span class='pill paid'><span class='dot'></span> Settled ({{w.settlement_date}})</span>{% elif w.status %}<span class='pill pending'><span class='dot'></span> Non-settled</span>{% else %}<span class='muted'>Not marked</span>{% endif %}</td>
+          <td data-label='Wage status'>{% if w.settlement_id %}<span class='pill paid'><span class='dot'></span> Settled ({{w.settlement_date|dmy}})</span>{% elif w.status %}<span class='pill pending'><span class='dot'></span> Non-settled</span>{% else %}<span class='muted'>Not marked</span>{% endif %}</td>
           <td data-label='Status'>
             {% if w.status %}
             <span class='pill {{'paid' if w.status=='Present' else 'pending' if w.status=='Half-day' else 'absent'}}'><span class='dot'></span> {{w.status}}</span>
@@ -1127,7 +1207,7 @@ SETTLE = """{% extends 'base.html' %}
           <td data-label='Present'>{{w.present or 0}}</td>
           <td data-label='Half-day'>{{w.half or 0}}</td>
           <td data-label='Absent'>{{w.absent or 0}}</td>
-          <td data-label='Dates'>{% if w.from_date %}<small>{{w.from_date}}{% if w.to_date and w.to_date != w.from_date %} to {{w.to_date}}{% endif %}</small>{% else %}<span class='muted'>—</span>{% endif %}</td>
+          <td data-label='Dates'>{% if w.from_date %}<small>{{w.from_date|dmy}}{% if w.to_date and w.to_date != w.from_date %} to {{w.to_date|dmy}}{% endif %}</small>{% else %}<span class='muted'>—</span>{% endif %}</td>
           <td data-label='Salary'><b>₹{{'%.2f'|format(w.salary or 0)}}</b></td>
           <td data-label='Settlement date'>
             <input type='date' name='settled' value='{{today}}' class='form-control form-control-sm' form='settle-new-{{w.id}}' required>
@@ -1176,7 +1256,7 @@ SETTLE = """{% extends 'base.html' %}
           <td data-label='Present'>{{s.present or 0}}</td>
           <td data-label='Half-day'>{{s.half or 0}}</td>
           <td data-label='Absent'>{{s.absent or 0}}</td>
-          <td data-label='Dates covered'>{% if s.from_date %}<small>{{s.from_date}}{% if s.to_date and s.to_date != s.from_date %} to {{s.to_date}}{% endif %}</small>{% else %}<span class='muted'>{{period}}</span>{% endif %}</td>
+          <td data-label='Dates covered'>{% if s.from_date %}<small>{{s.from_date|dmy}}{% if s.to_date and s.to_date != s.from_date %} to {{s.to_date|dmy}}{% endif %}</small>{% else %}<span class='muted'>{{period}}</span>{% endif %}</td>
           <td data-label='Settled salary'><b>₹{{'%.2f'|format(s.salary or 0)}}</b></td>
           <td data-label='Settlement date'>
             <input type='date' name='settled' value='{{s.settlement_date}}' class='form-control form-control-sm' form='settle-upd-{{s.sid}}' required>
@@ -1318,15 +1398,15 @@ WORKER = """{% extends 'base.html' %}{% block title %}My Constructions · {{app_
   <div class='pending-box'>
     <div>
       <b>Pending (Non-settled) wages: ₹{{'%.2f'|format(selected_site.unsettled_salary)}}</b>
-      <div class='small mt-1'>{{'%.1f'|format(selected_site.unsettled_days)}} paid day(s){% if selected_site.unsettled_from %} ({{selected_site.unsettled_from}}{% if selected_site.unsettled_to and selected_site.unsettled_to != selected_site.unsettled_from %} to {{selected_site.unsettled_to}}{% endif %}){% endif %} waiting for owner settlement.</div>
+      <div class='small mt-1'>{{'%.1f'|format(selected_site.unsettled_days)}} paid day(s){% if selected_site.unsettled_from %} ({{selected_site.unsettled_from|dmy}}{% if selected_site.unsettled_to and selected_site.unsettled_to != selected_site.unsettled_from %} to {{selected_site.unsettled_to|dmy}}{% endif %}){% endif %} waiting for owner settlement.</div>
     </div>
   </div>
   {% endif %}
   {% for s in settlements %}
   <div class='settled-box{% if not loop.last %} mb-3{% endif %}'>
     <div>
-      <b>Payment settled on {{s.settlement_date}}</b>
-      <p>₹{{'%.2f'|format(s.salary)}} for {{'%.1f'|format(s.days)}} day(s){% if s.from_date %} ({{s.from_date}}{% if s.to_date and s.to_date != s.from_date %} to {{s.to_date}}{% endif %}){% endif %}.</p>
+      <b>Payment settled on {{s.settlement_date|dmy}}</b>
+      <p>₹{{'%.2f'|format(s.salary)}} for {{'%.1f'|format(s.days)}} day(s){% if s.from_date %} ({{s.from_date|dmy}}{% if s.to_date and s.to_date != s.from_date %} to {{s.to_date|dmy}}{% endif %}){% endif %}.</p>
     </div>
     <a class='btn btn-primary' href='{{url_for('slip',period=period,wid=selected_site.id,sid=s.id)}}'>{{ui_icon('download', 15)|safe}} Download PDF slip</a>
   </div>
@@ -1349,10 +1429,10 @@ WORKER = """{% extends 'base.html' %}{% block title %}My Constructions · {{app_
       <tbody>
         {% for a in attendance %}
         <tr>
-          <td class='td-primary' data-label='Date'><b>{{a.work_date}}</b></td>
+          <td class='td-primary' data-label='Date'><b>{{a.work_date|dmy}}</b></td>
           <td data-label='Status'><span class='pill {{'paid' if a.status=='Present' else 'pending' if a.status=='Half-day' else 'absent'}}'><span class='dot'></span> {{a.status}}</span></td>
           <td data-label='Wage credit'><b>₹{{'%.2f'|format(selected_site.wage if a.status=='Present' else selected_site.wage * 0.5 if a.status=='Half-day' else 0)}}</b></td>
-          <td data-label='Settlement'>{% if a.settlement_date %}<span class='pill paid'><span class='dot'></span> Settled ({{a.settlement_date}})</span>{% else %}<span class='pill pending'><span class='dot'></span> Non-settled</span>{% endif %}</td>
+          <td data-label='Settlement'>{% if a.settlement_date %}<span class='pill paid'><span class='dot'></span> Settled ({{a.settlement_date|dmy}})</span>{% else %}<span class='pill pending'><span class='dot'></span> Non-settled</span>{% endif %}</td>
         </tr>
         {% else %}
         <tr><td colspan='4' class='empty'>No attendance records at {{selected_site.owner_name}} for this period.</td></tr>
@@ -1369,6 +1449,8 @@ ERROR = """{% extends 'base.html' %}{% block body %}<div class='errorbox'><div c
 FORGOT_PHONE_SMS = """{% extends 'base.html' %}{% block title %}Forgot Password · {{app_brand}}{% endblock %}{% block body %}<div class='auth-shell'><div class='auth-card'><div class='logo'>{{ui_icon('key', 22)|safe}}</div><h2>Reset Password</h2><p class='muted'>Enter your registered mobile phone number. A verification code will be sent via Android SIM SMS if the phone is registered.</p><form method='post' class='mt-4'><label class='form-label'>Registered Phone Number</label><div class='input-group'><span class='input-group-text'>{{ui_icon('phone', 16)|safe}}</span><input name='phone' type='tel' class='form-control form-control-lg' required autofocus placeholder='e.g. 9392058905' maxlength='15' inputmode='numeric'></div><button class='btn btn-primary btn-lg w-100 mt-4 btn-arrow'>Send OTP via SMS {{ui_icon('arrow_right', 16)|safe}}</button></form><div class='text-center mt-3'><a href='{{url_for("login")}}' class='d-inline-flex align-items-center gap-1' style='color:#fbbf24;font-size:13px;font-weight:600;text-decoration:none'>{{ui_icon('arrow_left', 14)|safe}} Back to Sign in</a></div></div></div>{% endblock %}"""
 
 FORGOT_OTP_SMS = """{% extends 'base.html' %}{% block title %}Verify OTP · {{app_brand}}{% endblock %}{% block body %}<div class='auth-shell'><div class='auth-card'><div class='logo'>{{ui_icon('shield', 22)|safe}}</div><h2>Enter Verification Code</h2><p class='muted'>A 6-digit verification code was sent by SMS to <b>{{masked_phone}}</b>. It is valid for {{otp_minutes}} minutes.</p><form method='post' action='{{url_for("forgot_verify")}}' class='mt-3'><input type='hidden' name='user_id' value='{{user_id}}'><label class='form-label'>Enter the 6-digit OTP</label><input name='otp' type='text' class='form-control form-control-lg otp-input' required autofocus maxlength='6' placeholder='_ _ _ _ _ _' inputmode='numeric' pattern='[0-9]{6}'><button class='btn btn-primary btn-lg w-100 mt-4 btn-arrow'>Verify OTP {{ui_icon('arrow_right', 16)|safe}}</button></form><div class='text-center mt-3'><a href='{{url_for("forgot_password")}}' class='d-inline-flex align-items-center gap-1' style='color:#fbbf24;font-size:13px;font-weight:600;text-decoration:none'>{{ui_icon('arrow_left', 14)|safe}} Try a different phone</a></div></div></div>{% endblock %}"""
+
+DEV_LOGIN_OTP = """{% extends 'base.html' %}{% block title %}Developer OTP Verification · {{app_brand}}{% endblock %}{% block body %}<div class='auth-shell'><div class='auth-card'><div class='logo'>{{ui_icon('shield', 22)|safe}}</div><h2>Developer OTP Verification</h2><p class='muted'>A 6-digit verification OTP has been sent via SMS to <b>{{masked_phone}}</b>. Enter it below to open the Developer Console (valid for {{otp_minutes}} minutes).</p><form method='post' action='{{url_for("developer_login_otp")}}' class='mt-3'><input type='hidden' name='token' value='{{token}}'><label class='form-label'>Enter 6-digit OTP</label><input name='otp' type='text' class='form-control form-control-lg otp-input' required autofocus maxlength='6' placeholder='_ _ _ _ _ _' inputmode='numeric' pattern='[0-9]{6}' autocomplete='one-time-code'><button class='btn btn-primary btn-lg w-100 mt-4 btn-arrow'>Verify OTP &amp; Open Developer {{ui_icon('arrow_right', 16)|safe}}</button></form><form method='post' action='{{url_for("developer_login_otp_resend")}}' class='mt-3'><input type='hidden' name='token' value='{{token}}'><button class='btn btn-outline-secondary w-100'>{{ui_icon('send', 14)|safe}} Resend OTP</button></form><div class='text-center mt-3'><a href='{{url_for("login")}}' class='d-inline-flex align-items-center gap-1' style='color:#fbbf24;font-size:13px;font-weight:600;text-decoration:none'>{{ui_icon('arrow_left', 14)|safe}} Back to Sign in</a></div></div></div>{% endblock %}"""
 
 FORGOT_NEWPWD = """{% extends 'base.html' %}{% block title %}Set New Password · {{app_brand}}{% endblock %}{% block body %}<div class='auth-shell'><div class='auth-card'><div class='logo'>{{ui_icon('check', 22)|safe}}</div><h2>Set New Password</h2><p class='muted'>OTP verified! Choose a new strong password (min. 8 characters).</p><form method='post' action='{{url_for("forgot_reset")}}' class='mt-4'><input type='hidden' name='user_id' value='{{user_id}}'><input type='hidden' name='token' value='{{token}}'><label class='form-label'>New Password (8+ characters)</label><div class='input-group'><input type='password' id='p1' name='password' class='form-control form-control-lg' minlength='8' required placeholder='New password'><button class='btn btn-outline-secondary' type='button' onclick='const i=document.getElementById("p1");i.type=i.type==="password"?"text":"password";this.textContent=i.type==="password"?"Show":"Hide";'>Show</button></div><label class='form-label mt-3'>Confirm New Password</label><input type='password' id='p2' name='confirm' class='form-control form-control-lg' minlength='8' required placeholder='Confirm password'><button class='btn btn-success btn-lg w-100 mt-4'>{{ui_icon('check', 16)|safe}} Save New Password</button></form></div></div>{% endblock %}"""
 
@@ -1514,6 +1596,21 @@ def login():
         if u:
             valid = check_password_hash(u['password_hash'], raw_pwd) or check_password_hash(u['password_hash'], pwd)
             if valid:
+                if u['role'] == 'developer':
+                    ok, err = _send_dev_login_otp(u['id'])
+                    if not ok:
+                        flash(err, 'danger')
+                        return render(LOGIN)
+                    session.clear()
+                    token = ''.join(random.choices(string.ascii_letters + string.digits, k=32))
+                    session['dev_otp_pending'] = {
+                        'user_id': u['id'],
+                        'username': u['username'],
+                        'token': token,
+                        'attempts': 0,
+                    }
+                    flash(f'Verification OTP sent to {mask_phone(DEV_LOGIN_OTP_PHONE)}.', 'info')
+                    return redirect(url_for('developer_login_otp'))
                 owner_name = None
                 if u['role'] == 'owner':
                     with conn() as c:
@@ -1530,13 +1627,76 @@ def login():
                     owner_id=u['owner_id'],
                     owner_name=owner_name,
                 )
-                if u['role'] == 'developer':
-                    return redirect(url_for('developer_home'))
                 if u['role'] == 'owner':
                     return redirect(url_for('owner_home'))
                 return redirect(url_for('worker_home'))
         flash('Invalid username/phone or password. Please try again.', 'danger')
     return render(LOGIN)
+
+
+@app.route('/login/developer-otp', methods=['GET', 'POST'])
+def developer_login_otp():
+    pending = session.get('dev_otp_pending')
+    if not isinstance(pending, dict) or not pending.get('user_id') or not pending.get('token'):
+        flash('Please sign in with Developer credentials first.', 'warning')
+        return redirect(url_for('login'))
+    masked = mask_phone(DEV_LOGIN_OTP_PHONE)
+    if request.method == 'GET':
+        return render(DEV_LOGIN_OTP, masked_phone=masked, token=pending['token'])
+
+    token = request.form.get('token', '')
+    otp_input = (request.form.get('otp') or '').strip()
+    if token != pending['token']:
+        session.pop('dev_otp_pending', None)
+        flash('Developer verification session expired. Please sign in again.', 'danger')
+        return redirect(url_for('login'))
+    if not otp_input or not verify_otp(pending['user_id'], otp_input, 'dev_login'):
+        attempts = int(pending.get('attempts', 0)) + 1
+        if attempts >= 5:
+            invalidate_otp(pending['user_id'], 'dev_login')
+            session.pop('dev_otp_pending', None)
+            flash('Too many incorrect OTP attempts. Please sign in again.', 'danger')
+            return redirect(url_for('login'))
+        pending['attempts'] = attempts
+        session['dev_otp_pending'] = pending
+        flash('Incorrect or expired OTP. Please try again.', 'danger')
+        return render(DEV_LOGIN_OTP, masked_phone=masked, token=pending['token'])
+
+    with conn() as c:
+        u = c.execute("SELECT * FROM users WHERE id=? AND role='developer'", (pending['user_id'],)).fetchone()
+    if not u:
+        session.clear()
+        flash('Developer account not found.', 'danger')
+        return redirect(url_for('login'))
+
+    session.clear()
+    session.update(
+        user_id=u['id'],
+        username=u['username'],
+        role='developer',
+        owner_id=None,
+        owner_name=None,
+        dev_otp_verified=True,
+    )
+    return redirect(url_for('developer_home'))
+
+
+@app.route('/login/developer-otp/resend', methods=['POST'])
+def developer_login_otp_resend():
+    pending = session.get('dev_otp_pending')
+    token = request.form.get('token', '')
+    if not isinstance(pending, dict) or not pending.get('user_id') or token != pending.get('token'):
+        session.pop('dev_otp_pending', None)
+        flash('Developer verification session expired. Please sign in again.', 'danger')
+        return redirect(url_for('login'))
+    ok, err = _send_dev_login_otp(pending['user_id'])
+    if not ok:
+        flash(err, 'danger')
+        return redirect(url_for('developer_login_otp'))
+    pending['attempts'] = 0
+    session['dev_otp_pending'] = pending
+    flash(f'A new 6-digit OTP has been sent to {mask_phone(DEV_LOGIN_OTP_PHONE)}.', 'success')
+    return redirect(url_for('developer_login_otp'))
 
 
 @app.route('/logout', methods=['POST'])
@@ -1730,7 +1890,7 @@ def developer_home():
     stats = [
         ('Construction Owners', active_owners, f'{total_owners} total registered', 'building', 'blue'),
         ('Active Workers', total_workers, 'Across active constructions', 'users', 'indigo'),
-        ('Attendance Today', today_att, today_str, 'check_circle', 'emerald'),
+        ('Attendance Today', today_att, fmt_dmy(today_str), 'check_circle', 'emerald'),
         ('Unique Worker Logins', _count_worker_users(), 'Portal accounts', 'user', 'amber'),
     ]
     return render(DEV_DASH, owners=owners, stats=stats)
@@ -2039,7 +2199,7 @@ def owner_home():
     non_settled_amount = sum(w['unsettled_earned'] for w in enriched)
     stats = [
         ('Active workers', total, 'Your workforce', 'users', 'blue'),
-        ('Attendance entries today', att, date.today().isoformat(), 'check_circle', 'emerald'),
+        ('Attendance entries today', att, date.today().strftime('%d/%m/%Y'), 'check_circle', 'emerald'),
         ('Total wages', f'₹{totalw:,.0f}', period, 'wallet', 'indigo'),
         ('Non-Settled Amount', f'₹{non_settled_amount:,.2f}', f'{pending_workers} workers with pending wages · {period}', 'clock', 'amber'),
     ]
@@ -2239,7 +2399,7 @@ def attendance():
             ).fetchone()
             if existing:
                 flash(
-                    f"Attendance for {w['name']} on {day} was already marked ({existing['status']}) and cannot be submitted multiple times.",
+                    f"Attendance for {w['name']} on {fmt_dmy(day)} was already marked ({existing['status']}) and cannot be submitted multiple times.",
                     'warning',
                 )
             else:
@@ -2247,7 +2407,7 @@ def attendance():
                     'INSERT OR IGNORE INTO attendance(worker_id,work_date,status) VALUES(?,?,?)',
                     (wid, day, s),
                 )
-                flash(f"Attendance ({s}) saved for {w['name']} on {day}.", 'success')
+                flash(f"Attendance ({s}) saved for {w['name']} on {fmt_dmy(day)}.", 'success')
             return redirect(url_for('attendance', **redirect_params))
         workers = c.execute(
             """SELECT w.*, a.status, a.settlement_id, s.settlement_date
