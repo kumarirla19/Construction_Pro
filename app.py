@@ -32,7 +32,6 @@ APP_BRAND = 'Construction Pro'
 JOBS = ['Helper', 'Mason', 'Carpenter', 'Electrician', 'Plumber', 'Painter', 'Welder', 'Supervisor', 'Material Lifting', 'Other']
 STATUSES = ['Present', 'Half-day', 'Absent']
 OTP_EXPIRY_MINUTES = 10
-DEV_LOGIN_OTP_PHONE = os.getenv('DEV_LOGIN_OTP_PHONE', '9392058905').strip() or '9392058905'
 SMS_GATEWAY_MODES = {
     'traccar': 'Traccar SMS Gateway (Android SIM)',
     'smsgate': 'Android SMS Gateway (sms-gate.app)',
@@ -364,10 +363,6 @@ def protect(*roles):
                 return redirect(url_for('login'))
             if role not in roles:
                 abort(403)
-            if role == 'developer' and not session.get('dev_otp_verified'):
-                session.clear()
-                flash('Developer login requires OTP verification.', 'warning')
-                return redirect(url_for('login'))
             with conn() as c:
                 u = c.execute('SELECT * FROM users WHERE id=? AND role=?', (uid, role)).fetchone()
                 if not u:
@@ -557,23 +552,6 @@ def verify_otp(user_id, otp_input, purpose):
             return False
         c.execute('UPDATE otp_tokens SET used=1 WHERE id=?', (row['id'],))
     return True
-
-
-def _send_dev_login_otp(user_id):
-    """Generate and send a 6-digit Developer login OTP to DEV_LOGIN_OTP_PHONE. Returns (ok, error_msg)."""
-    if not get_sms_config()['url']:
-        return False, 'Android SIM SMS gateway is not configured. Cannot send Developer login OTP.'
-    otp = store_otp(user_id, 'dev_login')
-    try:
-        send_sms(
-            DEV_LOGIN_OTP_PHONE,
-            f'{APP_BRAND}: Your Developer login OTP is {otp}. Valid for {OTP_EXPIRY_MINUTES} minutes. Do not share.',
-        )
-    except (HTTPError, URLError, OSError, RuntimeError, ValueError) as exc:
-        app.logger.exception('Failed to send Developer login OTP by SMS')
-        invalidate_otp(user_id, 'dev_login')
-        return False, f'Could not send Developer login OTP to {mask_phone(DEV_LOGIN_OTP_PHONE)}: {exc}'
-    return True, None
 
 
 def get_user_phone(c, user_row):
@@ -1450,8 +1428,6 @@ FORGOT_PHONE_SMS = """{% extends 'base.html' %}{% block title %}Forgot Password 
 
 FORGOT_OTP_SMS = """{% extends 'base.html' %}{% block title %}Verify OTP · {{app_brand}}{% endblock %}{% block body %}<div class='auth-shell'><div class='auth-card'><div class='logo'>{{ui_icon('shield', 22)|safe}}</div><h2>Enter Verification Code</h2><p class='muted'>A 6-digit verification code was sent by SMS to <b>{{masked_phone}}</b>. It is valid for {{otp_minutes}} minutes.</p><form method='post' action='{{url_for("forgot_verify")}}' class='mt-3'><input type='hidden' name='user_id' value='{{user_id}}'><label class='form-label'>Enter the 6-digit OTP</label><input name='otp' type='text' class='form-control form-control-lg otp-input' required autofocus maxlength='6' placeholder='_ _ _ _ _ _' inputmode='numeric' pattern='[0-9]{6}'><button class='btn btn-primary btn-lg w-100 mt-4 btn-arrow'>Verify OTP {{ui_icon('arrow_right', 16)|safe}}</button></form><div class='text-center mt-3'><a href='{{url_for("forgot_password")}}' class='d-inline-flex align-items-center gap-1' style='color:#fbbf24;font-size:13px;font-weight:600;text-decoration:none'>{{ui_icon('arrow_left', 14)|safe}} Try a different phone</a></div></div></div>{% endblock %}"""
 
-DEV_LOGIN_OTP = """{% extends 'base.html' %}{% block title %}Developer OTP Verification · {{app_brand}}{% endblock %}{% block body %}<div class='auth-shell'><div class='auth-card'><div class='logo'>{{ui_icon('shield', 22)|safe}}</div><h2>Developer OTP Verification</h2><p class='muted'>A 6-digit verification OTP has been sent via SMS to <b>{{masked_phone}}</b>. Enter it below to open the Developer Console (valid for {{otp_minutes}} minutes).</p><form method='post' action='{{url_for("developer_login_otp")}}' class='mt-3'><input type='hidden' name='token' value='{{token}}'><label class='form-label'>Enter 6-digit OTP</label><input name='otp' type='text' class='form-control form-control-lg otp-input' required autofocus maxlength='6' placeholder='_ _ _ _ _ _' inputmode='numeric' pattern='[0-9]{6}' autocomplete='one-time-code'><button class='btn btn-primary btn-lg w-100 mt-4 btn-arrow'>Verify OTP &amp; Open Developer {{ui_icon('arrow_right', 16)|safe}}</button></form><form method='post' action='{{url_for("developer_login_otp_resend")}}' class='mt-3'><input type='hidden' name='token' value='{{token}}'><button class='btn btn-outline-secondary w-100'>{{ui_icon('send', 14)|safe}} Resend OTP</button></form><div class='text-center mt-3'><a href='{{url_for("login")}}' class='d-inline-flex align-items-center gap-1' style='color:#fbbf24;font-size:13px;font-weight:600;text-decoration:none'>{{ui_icon('arrow_left', 14)|safe}} Back to Sign in</a></div></div></div>{% endblock %}"""
-
 FORGOT_NEWPWD = """{% extends 'base.html' %}{% block title %}Set New Password · {{app_brand}}{% endblock %}{% block body %}<div class='auth-shell'><div class='auth-card'><div class='logo'>{{ui_icon('check', 22)|safe}}</div><h2>Set New Password</h2><p class='muted'>OTP verified! Choose a new strong password (min. 8 characters).</p><form method='post' action='{{url_for("forgot_reset")}}' class='mt-4'><input type='hidden' name='user_id' value='{{user_id}}'><input type='hidden' name='token' value='{{token}}'><label class='form-label'>New Password (8+ characters)</label><div class='input-group'><input type='password' id='p1' name='password' class='form-control form-control-lg' minlength='8' required placeholder='New password'><button class='btn btn-outline-secondary' type='button' onclick='const i=document.getElementById("p1");i.type=i.type==="password"?"text":"password";this.textContent=i.type==="password"?"Show":"Hide";'>Show</button></div><label class='form-label mt-3'>Confirm New Password</label><input type='password' id='p2' name='confirm' class='form-control form-control-lg' minlength='8' required placeholder='Confirm password'><button class='btn btn-success btn-lg w-100 mt-4'>{{ui_icon('check', 16)|safe}} Save New Password</button></form></div></div>{% endblock %}"""
 
 CHANGE_PWD = """{% extends 'base.html' %}{% block title %}Change Password · {{app_brand}}{% endblock %}{% block body %}<div class='heading'><div><div class='eyebrow'>{{ui_icon('shield', 12)|safe}} SECURITY</div><h1>Change Password</h1><p>Verify via Android SIM SMS OTP sent to your registered mobile number.</p></div><a class='btn btn-outline-secondary' href='{{url_for("home")}}'>{{ui_icon('arrow_left', 15)|safe}} Back</a></div><div class='panel form-panel'><div class='stepper'><span class='step-pill {% if step=="request" %}active{% else %}done{% endif %}'>1. Send OTP</span><span class='step-pill {% if step=="verify" %}active{% elif step=="newpwd" %}done{% endif %}'>2. Verify Code</span><span class='step-pill {% if step=="newpwd" %}active{% endif %}'>3. New Password</span></div>{% if step=='request' %}<h2 class='form-section'>{{ui_icon('phone', 17)|safe}} Step 1 — Send Verification OTP</h2><p class='text-muted mb-3'>We will send a 6-digit OTP via Android SIM Gateway to your registered phone <b>{{masked_phone}}</b>.</p><form method='post'><input type='hidden' name='step' value='request'><button class='btn btn-primary' {% if not has_phone %}disabled{% endif %}>{{ui_icon('send', 15)|safe}} Send OTP to {{masked_phone}}</button></form>{% elif step=='verify' %}<h2 class='form-section'>{{ui_icon('shield', 17)|safe}} Step 2 — Enter Verification OTP</h2><p class='text-muted mb-3'>An SMS with a 6-digit code was sent to <b>{{masked_phone}}</b>. Valid for {{otp_minutes}} minutes.</p><form method='post' class='mt-3'><input type='hidden' name='step' value='verify'><label class='form-label'>Enter the 6-digit OTP</label><input name='otp' type='text' class='form-control otp-input' required maxlength='6' placeholder='_ _ _ _ _ _' inputmode='numeric' pattern='[0-9]{6}' autofocus><div class='d-flex gap-2 mt-3'><button class='btn btn-primary btn-arrow'>Verify OTP {{ui_icon('arrow_right', 15)|safe}}</button><a class='btn btn-light' href='{{url_for("change_password")}}'>Resend OTP</a></div></form>{% elif step=='newpwd' %}<h2 class='form-section'>{{ui_icon('lock', 17)|safe}} Step 3 — Set New Password</h2><form method='post'><input type='hidden' name='step' value='newpwd'><input type='hidden' name='token' value='{{token}}'><div class='row g-3'><div class='col-md-6'><label class='form-label'>New Password (8+ characters)</label><div class='input-group'><input type='password' id='cp1' name='password' class='form-control' minlength='8' required><button class='btn btn-outline-secondary' type='button' onclick='const i=document.getElementById("cp1");i.type=i.type==="password"?"text":"password";this.textContent=i.type==="password"?"Show":"Hide";'>Show</button></div></div><div class='col-md-6'><label class='form-label'>Confirm Password</label><input type='password' id='cp2' name='confirm' class='form-control' minlength='8' required></div></div><button class='btn btn-success mt-4'>{{ui_icon('check', 16)|safe}} Save New Password</button></form>{% endif %}</div>{% endblock %}"""
@@ -1596,21 +1572,6 @@ def login():
         if u:
             valid = check_password_hash(u['password_hash'], raw_pwd) or check_password_hash(u['password_hash'], pwd)
             if valid:
-                if u['role'] == 'developer':
-                    ok, err = _send_dev_login_otp(u['id'])
-                    if not ok:
-                        flash(err, 'danger')
-                        return render(LOGIN)
-                    session.clear()
-                    token = ''.join(random.choices(string.ascii_letters + string.digits, k=32))
-                    session['dev_otp_pending'] = {
-                        'user_id': u['id'],
-                        'username': u['username'],
-                        'token': token,
-                        'attempts': 0,
-                    }
-                    flash(f'Verification OTP sent to {mask_phone(DEV_LOGIN_OTP_PHONE)}.', 'info')
-                    return redirect(url_for('developer_login_otp'))
                 owner_name = None
                 if u['role'] == 'owner':
                     with conn() as c:
@@ -1627,76 +1588,13 @@ def login():
                     owner_id=u['owner_id'],
                     owner_name=owner_name,
                 )
+                if u['role'] == 'developer':
+                    return redirect(url_for('developer_home'))
                 if u['role'] == 'owner':
                     return redirect(url_for('owner_home'))
                 return redirect(url_for('worker_home'))
         flash('Invalid username/phone or password. Please try again.', 'danger')
     return render(LOGIN)
-
-
-@app.route('/login/developer-otp', methods=['GET', 'POST'])
-def developer_login_otp():
-    pending = session.get('dev_otp_pending')
-    if not isinstance(pending, dict) or not pending.get('user_id') or not pending.get('token'):
-        flash('Please sign in with Developer credentials first.', 'warning')
-        return redirect(url_for('login'))
-    masked = mask_phone(DEV_LOGIN_OTP_PHONE)
-    if request.method == 'GET':
-        return render(DEV_LOGIN_OTP, masked_phone=masked, token=pending['token'])
-
-    token = request.form.get('token', '')
-    otp_input = (request.form.get('otp') or '').strip()
-    if token != pending['token']:
-        session.pop('dev_otp_pending', None)
-        flash('Developer verification session expired. Please sign in again.', 'danger')
-        return redirect(url_for('login'))
-    if not otp_input or not verify_otp(pending['user_id'], otp_input, 'dev_login'):
-        attempts = int(pending.get('attempts', 0)) + 1
-        if attempts >= 5:
-            invalidate_otp(pending['user_id'], 'dev_login')
-            session.pop('dev_otp_pending', None)
-            flash('Too many incorrect OTP attempts. Please sign in again.', 'danger')
-            return redirect(url_for('login'))
-        pending['attempts'] = attempts
-        session['dev_otp_pending'] = pending
-        flash('Incorrect or expired OTP. Please try again.', 'danger')
-        return render(DEV_LOGIN_OTP, masked_phone=masked, token=pending['token'])
-
-    with conn() as c:
-        u = c.execute("SELECT * FROM users WHERE id=? AND role='developer'", (pending['user_id'],)).fetchone()
-    if not u:
-        session.clear()
-        flash('Developer account not found.', 'danger')
-        return redirect(url_for('login'))
-
-    session.clear()
-    session.update(
-        user_id=u['id'],
-        username=u['username'],
-        role='developer',
-        owner_id=None,
-        owner_name=None,
-        dev_otp_verified=True,
-    )
-    return redirect(url_for('developer_home'))
-
-
-@app.route('/login/developer-otp/resend', methods=['POST'])
-def developer_login_otp_resend():
-    pending = session.get('dev_otp_pending')
-    token = request.form.get('token', '')
-    if not isinstance(pending, dict) or not pending.get('user_id') or token != pending.get('token'):
-        session.pop('dev_otp_pending', None)
-        flash('Developer verification session expired. Please sign in again.', 'danger')
-        return redirect(url_for('login'))
-    ok, err = _send_dev_login_otp(pending['user_id'])
-    if not ok:
-        flash(err, 'danger')
-        return redirect(url_for('developer_login_otp'))
-    pending['attempts'] = 0
-    session['dev_otp_pending'] = pending
-    flash(f'A new 6-digit OTP has been sent to {mask_phone(DEV_LOGIN_OTP_PHONE)}.', 'success')
-    return redirect(url_for('developer_login_otp'))
 
 
 @app.route('/logout', methods=['POST'])
