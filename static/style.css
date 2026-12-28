@@ -335,6 +335,47 @@ hr {
   background: rgba(245, 158, 11, 0.26);
 }
 
+.nav-action-btn.pwa-install-btn {
+  color: #6ee7b7;
+  border-color: rgba(52, 211, 153, 0.42);
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.nav-action-btn.pwa-install-btn:hover {
+  color: #ffffff;
+  background: rgba(16, 185, 129, 0.28);
+  border-color: rgba(52, 211, 153, 0.72);
+}
+
+.pwa-modal-content {
+  background: linear-gradient(155deg, #12121a 0%, #09090d 100%);
+  color: #f4f4f5;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 20px;
+  box-shadow: 0 30px 75px rgba(0, 0, 0, 0.9);
+}
+
+.pwa-guide-card {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+}
+
+.pwa-guide-title {
+  font-family: 'Space Grotesk', sans-serif;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #fbbf24;
+  margin-bottom: 3px;
+}
+
+.pwa-guide-step {
+  font-size: 13px;
+  color: #d4d4d8;
+  line-height: 1.45;
+}
+
 /* Page, Dark Alerts & Footer */
 .page {
   max-width: 1520px;

@@ -2,7 +2,7 @@ import os, io, json, sqlite3, random, string, base64, re
 from pathlib import Path
 from datetime import date, datetime, timedelta
 from functools import wraps
-from flask import Flask, request, redirect, url_for, session, flash, render_template_string, send_file, abort
+from flask import Flask, request, redirect, url_for, session, flash, render_template_string, send_file, abort, Response
 from werkzeug.security import generate_password_hash, check_password_hash
 from werkzeug.middleware.proxy_fix import ProxyFix
 from reportlab.lib.pagesizes import A4
@@ -686,7 +686,7 @@ def ui_icon(name, size=16):
     )
 
 
-BASE = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'><title>{% block title %}{{app_brand}}{% endblock %}</title><link href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css' rel='stylesheet'><link href='{{url_for('static',filename='style.css',v='8')}}' rel='stylesheet'></head><body><nav class='navbar navbar-expand-lg navbar-dark topbar'><div class='container-fluid px-3 px-lg-4'><a class='navbar-brand fw-bold' href='{{url_for('home')}}'><span class='brandmark'>{{ui_icon('building', 18)|safe}}</span> <span class='brand-text'>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}}{% else %}{{app_brand}}{% endif %}</span></a>{% if session.get('user_id') %}<div class='d-flex d-lg-none align-items-center gap-2'><span class='role-badge'>{{session.get('role')}}</span>{% if session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% elif session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% endif %}<form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn' aria-label='Sign out'>{{ui_icon('logout', 15)|safe}}</button></form></div><div class='collapse navbar-collapse d-none d-lg-flex' id='nav'><div class='navbar-nav me-auto'>{% if session.get('role')=='developer' %}<a class='nav-link {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 15)|safe}} Construction Owners</a><a class='nav-link {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 15)|safe}} Add Owner</a><a class='nav-link {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 15)|safe}} SMS Gateway</a>{% elif session.get('role')=='owner' %}<a class='nav-link {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 15)|safe}} Dashboard</a><a class='nav-link {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 15)|safe}} Add worker</a><a class='nav-link {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 15)|safe}} Attendance</a><a class='nav-link {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 15)|safe}} Settlements</a>{% else %}<a class='nav-link {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 15)|safe}} My Constructions</a>{% endif %}</div><div class='nav-user-bar'><span class='user-chip'><span class='role-badge'>{{session.get('role')}}</span><span>{{session.get('username')}}</span></span>{% if session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% elif session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% endif %}<a class='nav-action-btn warn' href='{{url_for('change_password')}}'>{{ui_icon('lock', 14)|safe}} Password</a><form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn'>{{ui_icon('logout', 14)|safe}} Sign out</button></form></div></div>{% endif %}</div></nav><main class='container-fluid page px-3 px-lg-4'>{% with ms=get_flashed_messages(with_categories=true) %}{% for cat,msg in ms %}<div class='alert alert-{{cat}} alert-dismissible fade show'>{{msg}}<button class='btn-close' data-bs-dismiss='alert'></button></div>{% endfor %}{% endwith %}{% block body %}{% endblock %}</main><footer class='footer'><div>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}} <span>· Powered by {{app_brand}}</span>{% else %}{{app_brand}} <span>· Multi-owner construction workforce platform</span>{% endif %}</div><span>Workforce · Attendance · Settlements</span></footer>{% if session.get('user_id') %}<nav class='mobile-bottom-nav d-lg-none' aria-label='Mobile navigation'>{% if session.get('role')=='developer' %}<a class='mbn-item {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 19)|safe}}<span>Owners</span></a><a class='mbn-item {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 19)|safe}}<span>Add Owner</span></a><a class='mbn-item {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 19)|safe}}<span>SMS</span></a><a class='mbn-item {% if request.endpoint in ("developer_account","change_password") %}active{% endif %}' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 19)|safe}}<span>Account</span></a>{% elif session.get('role')=='owner' %}<a class='mbn-item {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 19)|safe}}<span>Home</span></a><a class='mbn-item {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 19)|safe}}<span>Worker</span></a><a class='mbn-item {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 19)|safe}}<span>Attend</span></a><a class='mbn-item {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 19)|safe}}<span>Settle</span></a><a class='mbn-item {% if request.endpoint in ("owner_account","change_password") %}active{% endif %}' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 19)|safe}}<span>Account</span></a>{% else %}<a class='mbn-item {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 19)|safe}}<span>Sites</span></a><a class='mbn-item {% if request.endpoint=="change_password" %}active{% endif %}' href='{{url_for('change_password')}}'>{{ui_icon('lock', 19)|safe}}<span>Password</span></a>{% endif %}</nav>{% endif %}<script src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js'></script><script>
+BASE = """<!doctype html><html lang='en'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,viewport-fit=cover'><meta name='theme-color' content='#f59e0b'><meta name='apple-mobile-web-app-capable' content='yes'><meta name='apple-mobile-web-app-status-bar-style' content='black-translucent'><meta name='apple-mobile-web-app-title' content='{{app_brand}}'><title>{% block title %}{{app_brand}}{% endblock %}</title><link rel='manifest' href='{{url_for("pwa_manifest")}}'><link rel='icon' type='image/png' sizes='192x192' href='{{url_for("static",filename="icon-192.png")}}'><link rel='apple-touch-icon' href='{{url_for("static",filename="apple-touch-icon.png")}}'><link href='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css' rel='stylesheet'><link href='{{url_for('static',filename='style.css',v='9')}}' rel='stylesheet'></head><body><nav class='navbar navbar-expand-lg navbar-dark topbar'><div class='container-fluid px-3 px-lg-4'><a class='navbar-brand fw-bold' href='{{url_for('home')}}'><span class='brandmark'>{{ui_icon('building', 18)|safe}}</span> <span class='brand-text'>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}}{% else %}{{app_brand}}{% endif %}</span></a>{% if session.get('user_id') %}<div class='d-flex d-lg-none align-items-center gap-2'><button type='button' class='nav-action-btn pwa-install-btn' data-pwa-install aria-label='Install App' title='Download App'>{{ui_icon('download', 15)|safe}}</button><span class='role-badge'>{{session.get('role')}}</span>{% if session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% elif session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}' aria-label='Account'>{{ui_icon('settings', 15)|safe}}</a>{% endif %}<form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn' aria-label='Sign out'>{{ui_icon('logout', 15)|safe}}</button></form></div><div class='collapse navbar-collapse d-none d-lg-flex' id='nav'><div class='navbar-nav me-auto'>{% if session.get('role')=='developer' %}<a class='nav-link {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 15)|safe}} Construction Owners</a><a class='nav-link {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 15)|safe}} Add Owner</a><a class='nav-link {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 15)|safe}} SMS Gateway</a>{% elif session.get('role')=='owner' %}<a class='nav-link {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 15)|safe}} Dashboard</a><a class='nav-link {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 15)|safe}} Add worker</a><a class='nav-link {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 15)|safe}} Attendance</a><a class='nav-link {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 15)|safe}} Settlements</a>{% else %}<a class='nav-link {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 15)|safe}} My Constructions</a>{% endif %}</div><div class='nav-user-bar'><button type='button' class='nav-action-btn pwa-install-btn' data-pwa-install>{{ui_icon('download', 14)|safe}} Install App</button><span class='user-chip'><span class='role-badge'>{{session.get('role')}}</span><span>{{session.get('username')}}</span></span>{% if session.get('role')=='developer' %}<a class='nav-action-btn' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% elif session.get('role')=='owner' %}<a class='nav-action-btn' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 14)|safe}} Account</a>{% endif %}<a class='nav-action-btn warn' href='{{url_for('change_password')}}'>{{ui_icon('lock', 14)|safe}} Password</a><form method='post' action='{{url_for('logout')}}' class='m-0'><button class='nav-action-btn'>{{ui_icon('logout', 14)|safe}} Sign out</button></form></div></div>{% else %}<div class='ms-auto d-flex align-items-center gap-2'><button type='button' class='nav-action-btn pwa-install-btn' data-pwa-install>{{ui_icon('download', 14)|safe}} Install App</button></div>{% endif %}</div></nav><main class='container-fluid page px-3 px-lg-4'>{% with ms=get_flashed_messages(with_categories=true) %}{% for cat,msg in ms %}<div class='alert alert-{{cat}} alert-dismissible fade show'>{{msg}}<button class='btn-close' data-bs-dismiss='alert'></button></div>{% endfor %}{% endwith %}{% block body %}{% endblock %}</main><footer class='footer'><div>{% if session.get('role')=='owner' and session.get('owner_name') %}{{session.get('owner_name')}} <span>· Powered by {{app_brand}}</span>{% else %}{{app_brand}} <span>· Multi-owner construction workforce platform</span>{% endif %}</div><span>Workforce · Attendance · Settlements</span></footer>{% if session.get('user_id') %}<nav class='mobile-bottom-nav d-lg-none' aria-label='Mobile navigation'>{% if session.get('role')=='developer' %}<a class='mbn-item {% if request.endpoint in ("developer_home","edit_owner") %}active{% endif %}' href='{{url_for('developer_home')}}'>{{ui_icon('layers', 19)|safe}}<span>Owners</span></a><a class='mbn-item {% if request.endpoint=="add_owner" %}active{% endif %}' href='{{url_for('add_owner')}}'>{{ui_icon('plus', 19)|safe}}<span>Add Owner</span></a><a class='mbn-item {% if request.endpoint=="developer_sms_settings" %}active{% endif %}' href='{{url_for('developer_sms_settings')}}'>{{ui_icon('message', 19)|safe}}<span>SMS</span></a><a class='mbn-item {% if request.endpoint in ("developer_account","change_password") %}active{% endif %}' href='{{url_for('developer_account')}}'>{{ui_icon('settings', 19)|safe}}<span>Account</span></a>{% elif session.get('role')=='owner' %}<a class='mbn-item {% if request.endpoint=="owner_home" %}active{% endif %}' href='{{url_for('owner_home')}}'>{{ui_icon('grid', 19)|safe}}<span>Home</span></a><a class='mbn-item {% if request.endpoint in ("add_worker","edit_worker") %}active{% endif %}' href='{{url_for('add_worker')}}'>{{ui_icon('plus', 19)|safe}}<span>Worker</span></a><a class='mbn-item {% if request.endpoint=="attendance" %}active{% endif %}' href='{{url_for('attendance')}}'>{{ui_icon('calendar', 19)|safe}}<span>Attend</span></a><a class='mbn-item {% if request.endpoint=="settlements" %}active{% endif %}' href='{{url_for('settlements')}}'>{{ui_icon('wallet', 19)|safe}}<span>Settle</span></a><a class='mbn-item {% if request.endpoint in ("owner_account","change_password") %}active{% endif %}' href='{{url_for('owner_account')}}'>{{ui_icon('settings', 19)|safe}}<span>Account</span></a>{% else %}<a class='mbn-item {% if request.endpoint=="worker_home" %}active{% endif %}' href='{{url_for('worker_home')}}'>{{ui_icon('building', 19)|safe}}<span>Sites</span></a><a class='mbn-item {% if request.endpoint=="change_password" %}active{% endif %}' href='{{url_for('change_password')}}'>{{ui_icon('lock', 19)|safe}}<span>Password</span></a>{% endif %}</nav>{% endif %}<div class='modal fade' id='pwaInstallModal' tabindex='-1' aria-hidden='true'><div class='modal-dialog modal-dialog-centered'><div class='modal-content pwa-modal-content'><div class='modal-header border-0 pb-1'><h5 class='modal-title d-flex align-items-center gap-2'>{{ui_icon('download', 18)|safe}} Download {{app_brand}} App</h5><button type='button' class='btn-close btn-close-white' data-bs-dismiss='modal' aria-label='Close'></button></div><div class='modal-body pt-2'><p class='muted small mb-3'>Install {{app_brand}} directly from Google Chrome onto your phone or laptop for full-screen app access from your Home Screen or Desktop.</p><div id='pwaDirectPromptRow' class='mb-3' hidden><button type='button' id='pwaModalInstallTrigger' class='btn btn-primary w-100'>{{ui_icon('download', 16)|safe}} Install {{app_brand}} Now</button></div><div class='pwa-guide-card mb-2'><div class='pwa-guide-title'>Android Mobile (Google Chrome)</div><div class='pwa-guide-step'>Tap the <b>⋮</b> menu at top-right → select <b>Install app</b> or <b>Add to Home screen</b>.</div></div><div class='pwa-guide-card mb-2'><div class='pwa-guide-title'>Laptop / Desktop (Google Chrome or Edge)</div><div class='pwa-guide-step'>Click the <b>Install icon</b> in the right side of the address bar, or open <b>⋮ → Cast, save, and share → Install {{app_brand}}</b>.</div></div><div class='pwa-guide-card'><div class='pwa-guide-title'>iPhone / iPad (Safari)</div><div class='pwa-guide-step'>Tap the <b>Share</b> icon at the bottom → select <b>Add to Home Screen</b>.</div></div></div></div></div></div><script src='https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js'></script><script>
 function initWorkerSearch(opts) {
   const input = document.getElementById(opts.inputId);
   if (!input) return;
@@ -820,10 +820,72 @@ function initWorkerSearch(opts) {
     sync();
   });
 })();
+
+(function initPwaInstall() {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {});
+    });
+  }
+  const btns = Array.from(document.querySelectorAll('[data-pwa-install]'));
+  const modalEl = document.getElementById('pwaInstallModal');
+  const directRow = document.getElementById('pwaDirectPromptRow');
+  const directTrigger = document.getElementById('pwaModalInstallTrigger');
+  let deferredPrompt = null;
+
+  const isStandalone = () =>
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    window.navigator.standalone === true;
+
+  function syncButtons() {
+    const installed = isStandalone();
+    btns.forEach((b) => { b.hidden = installed; });
+    if (directRow) directRow.hidden = installed || !deferredPrompt;
+  }
+
+  async function triggerInstall() {
+    if (deferredPrompt) {
+      deferredPrompt.prompt();
+      try {
+        const res = await deferredPrompt.userChoice;
+        if (res && res.outcome === 'accepted') {
+          deferredPrompt = null;
+          syncButtons();
+          return;
+        }
+      } catch (_) {}
+      deferredPrompt = null;
+      syncButtons();
+      return;
+    }
+    if (modalEl && window.bootstrap) {
+      window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+  }
+
+  window.addEventListener('beforeinstallprompt', (e) => {
+    e.preventDefault();
+    deferredPrompt = e;
+    syncButtons();
+  });
+
+  window.addEventListener('appinstalled', () => {
+    deferredPrompt = null;
+    btns.forEach((b) => { b.hidden = true; });
+    if (modalEl && window.bootstrap) {
+      const inst = window.bootstrap.Modal.getInstance(modalEl);
+      if (inst) inst.hide();
+    }
+  });
+
+  btns.forEach((b) => b.addEventListener('click', triggerInstall));
+  if (directTrigger) directTrigger.addEventListener('click', triggerInstall);
+  syncButtons();
+})();
 </script>{% block scripts %}{% endblock %}</body></html>"""
 app.jinja_loader = DictLoader({'base.html': BASE})
 
-LOGIN = """{% extends 'base.html' %}{% block title %}Sign in · {{app_brand}}{% endblock %}{% block body %}<div class='login-shell'><section class='hero'><div><div class='eyebrow'>{{ui_icon('layers', 12)|safe}} MULTI-OWNER WORKFORCE PLATFORM</div><h1>Every site.<br><span>Every worker.</span><br>Every payment.</h1><p>One precision workspace for construction owners, developer provisioning, and a unified worker portal across all sites.</p></div><div class='hero-points'><div class='hero-feature'><span class='hero-feature-icon'>{{ui_icon('layers', 16)|safe}}</span><div><b>Developer Console</b> · Provision &amp; manage construction owners</div></div><div class='hero-feature'><span class='hero-feature-icon'>{{ui_icon('building', 16)|safe}}</span><div><b>Owner Workspace</b> · Isolated workers, daily attendance &amp; settlements</div></div><div class='hero-feature'><span class='hero-feature-icon'>{{ui_icon('wallet', 16)|safe}}</span><div><b>Worker Portal</b> · Track stats &amp; PDF slips across every construction</div></div><div class='hero-feature'><span class='hero-feature-icon'>{{ui_icon('shield', 16)|safe}}</span><div><b>OTP Security</b> · Login via username or 10-digit mobile number</div></div></div></section><section class='login-card'><div class='logo'>{{ui_icon('building', 24)|safe}}</div><h2>Welcome back</h2><p class='muted'>Sign in with your Developer, Owner, or Worker credentials.</p><form method='post' class='mt-4'><label class='form-label'>Username or Phone Number</label><div class='input-group mb-1'><span class='input-group-text'>{{ui_icon('phone', 16)|safe}}</span><input name='username' class='form-control form-control-lg' autocomplete='username' required autofocus placeholder='Username or 10-digit phone'></div><div class='form-text mb-3' style='font-size:12px'>Use your assigned username or registered mobile number</div><label class='form-label'>Password</label><div class='input-group'><span class='input-group-text'>{{ui_icon('lock', 16)|safe}}</span><input type='password' id='pwdInput' name='password' class='form-control form-control-lg' autocomplete='current-password' required><button class='btn btn-outline-secondary' type='button' id='togglePwd' onclick='const i=document.getElementById("pwdInput");i.type=i.type==="password"?"text":"password";this.textContent=i.type==="password"?"Show":"Hide";'>Show</button></div><button class='btn btn-primary btn-lg w-100 mt-4 btn-arrow'>Sign in securely {{ui_icon('arrow_right', 16)|safe}}</button></form><div class='text-center mt-3'><a href='{{url_for("forgot_password")}}' class='d-inline-flex align-items-center gap-1' style='color:#fbbf24;font-size:13px;font-weight:700;text-decoration:none'>{{ui_icon('key', 14)|safe}} Forgot password? Reset via phone OTP</a></div><div class='muted small mt-3 pt-3 border-top'>Role-based access routes you directly to your authorized workspace.</div></section></div>{% endblock %}"""
+LOGIN = """{% extends 'base.html' %}{% block title %}Sign in · {{app_brand}}{% endblock %}{% block body %}<div class='login-shell'><section class='hero'><div><div class='eyebrow'>{{ui_icon('layers', 12)|safe}} MULTI-OWNER WORKFORCE PLATFORM</div><h1>Every site.<br><span>Every worker.</span><br>Every payment.</h1><p>One precision workspace for construction owners, developer provisioning, and a unified worker portal across all sites.</p></div><div class='hero-points'><div class='hero-feature'><span class='hero-feature-icon'>{{ui_icon('layers', 16)|safe}}</span><div><b>Developer Console</b> · Provision &amp; manage construction owners</div></div><div class='hero-feature'><span class='hero-feature-icon'>{{ui_icon('building', 16)|safe}}</span><div><b>Owner Workspace</b> · Isolated workers, daily attendance &amp; settlements</div></div><div class='hero-feature'><span class='hero-feature-icon'>{{ui_icon('wallet', 16)|safe}}</span><div><b>Worker Portal</b> · Track stats &amp; PDF slips across every construction</div></div><div class='hero-feature'><span class='hero-feature-icon'>{{ui_icon('shield', 16)|safe}}</span><div><b>OTP Security</b> · Login via username or 10-digit mobile number</div></div></div></section><section class='login-card'><div class='logo'>{{ui_icon('building', 24)|safe}}</div><h2>Welcome back</h2><p class='muted'>Sign in with your Developer, Owner, or Worker credentials.</p><form method='post' class='mt-4'><label class='form-label'>Username or Phone Number</label><div class='input-group mb-1'><span class='input-group-text'>{{ui_icon('phone', 16)|safe}}</span><input name='username' class='form-control form-control-lg' autocomplete='username' required autofocus placeholder='Username or 10-digit phone'></div><div class='form-text mb-3' style='font-size:12px'>Use your assigned username or registered mobile number</div><label class='form-label'>Password</label><div class='input-group'><span class='input-group-text'>{{ui_icon('lock', 16)|safe}}</span><input type='password' id='pwdInput' name='password' class='form-control form-control-lg' autocomplete='current-password' required><button class='btn btn-outline-secondary' type='button' id='togglePwd' onclick='const i=document.getElementById("pwdInput");i.type=i.type==="password"?"text":"password";this.textContent=i.type==="password"?"Show":"Hide";'>Show</button></div><button class='btn btn-primary btn-lg w-100 mt-4 btn-arrow'>Sign in securely {{ui_icon('arrow_right', 16)|safe}}</button></form><div class='text-center mt-3'><a href='{{url_for("forgot_password")}}' class='d-inline-flex align-items-center gap-1' style='color:#fbbf24;font-size:13px;font-weight:700;text-decoration:none'>{{ui_icon('key', 14)|safe}} Forgot password? Reset via phone OTP</a></div><button type='button' class='btn btn-outline-primary w-100 mt-3 pwa-install-btn' data-pwa-install>{{ui_icon('download', 16)|safe}} Download App (Mobile &amp; Laptop)</button><div class='muted small mt-3 pt-3 border-top'>Role-based access routes you directly to your authorized workspace.</div></section></div>{% endblock %}"""
 
 DEV_DASH = """{% extends 'base.html' %}
 {% block title %}Developer Console · {{app_brand}}{% endblock %}
@@ -2684,6 +2746,79 @@ def slip(period):
     buf.seek(0)
     code = ''.join(ch for ch in w['code'] if ch.isalnum() or ch in '-_')
     return send_file(buf, mimetype='application/pdf', as_attachment=True, download_name=f'payment_slip_{code}_{period}_{s["id"]}.pdf')
+
+
+@app.route('/manifest.webmanifest')
+def pwa_manifest():
+    manifest = {
+        'name': APP_BRAND,
+        'short_name': APP_BRAND,
+        'description': 'Construction workforce, daily attendance, wage settlements, and worker portal.',
+        'start_url': '/',
+        'scope': '/',
+        'display': 'standalone',
+        'orientation': 'any',
+        'background_color': '#040406',
+        'theme_color': '#f59e0b',
+        'icons': [
+            {'src': url_for('static', filename='icon-192.png'), 'sizes': '192x192', 'type': 'image/png', 'purpose': 'any maskable'},
+            {'src': url_for('static', filename='icon-512.png'), 'sizes': '512x512', 'type': 'image/png', 'purpose': 'any maskable'},
+        ],
+    }
+    resp = Response(json.dumps(manifest), mimetype='application/manifest+json')
+    resp.headers['Cache-Control'] = 'public, max-age=3600'
+    return resp
+
+
+@app.route('/sw.js')
+def pwa_service_worker():
+    sw_code = """const CACHE_NAME = 'cp-static-v1';
+const STATIC_ASSETS = [
+  '/static/style.css?v=9',
+  '/static/icon-192.png',
+  '/static/icon-512.png',
+  '/static/apple-touch-icon.png'
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(STATIC_ASSETS)).catch(() => {})
+  );
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+    )
+  );
+  self.clients.claim();
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin === self.location.origin && url.pathname.startsWith('/static/') && !url.pathname.startsWith('/static/uploads/')) {
+    event.respondWith(
+      caches.match(req).then((cached) => cached || fetch(req).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      }))
+    );
+    return;
+  }
+  event.respondWith(fetch(req));
+});
+"""
+    resp = Response(sw_code, mimetype='application/javascript')
+    resp.headers['Service-Worker-Allowed'] = '/'
+    resp.headers['Cache-Control'] = 'no-cache'
+    return resp
 
 
 @app.route('/healthz')
