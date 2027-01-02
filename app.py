@@ -131,7 +131,8 @@ def init_db():
                 phone TEXT,
                 location TEXT,
                 active INTEGER DEFAULT 1,
-                created_at TEXT NOT NULL
+                created_at TEXT NOT NULL,
+                deactivate_after TEXT
             );
             CREATE TABLE IF NOT EXISTS owner_settings(
                 owner_id INTEGER NOT NULL,
@@ -334,6 +335,11 @@ def init_db():
 
         _backfill_settlement_links(c)
 
+        owner_cols = {r['name'] for r in c.execute('PRAGMA table_info(owners)').fetchall()}
+        if 'deactivate_after' not in owner_cols:
+            c.execute('ALTER TABLE owners ADD COLUMN deactivate_after TEXT')
+        _sync_expired_owners(c)
+
         if not c.execute("SELECT id FROM users WHERE role='developer'").fetchone():
             c.execute(
                 'INSERT INTO users(username,password_hash,role,phone) VALUES(?,?,?,?)',
@@ -354,6 +360,15 @@ def init_db():
         c.close()
 
 
+def _sync_expired_owners(c):
+    """Automatically deactivate construction owners whose deactivate_after date has passed."""
+    today_iso = date.today().isoformat()
+    c.execute(
+        "UPDATE owners SET active=0 WHERE active=1 AND trim(COALESCE(deactivate_after, '')) <> '' AND deactivate_after < ?",
+        (today_iso,),
+    )
+
+
 def protect(*roles):
     def deco(fn):
         @wraps(fn)
@@ -369,6 +384,7 @@ def protect(*roles):
                 flash('Developer login requires OTP verification.', 'warning')
                 return redirect(url_for('login'))
             with conn() as c:
+                _sync_expired_owners(c)
                 u = c.execute('SELECT * FROM users WHERE id=? AND role=?', (uid, role)).fetchone()
                 if not u:
                     session.clear()
@@ -603,6 +619,7 @@ def find_user_by_phone(phone, role_filter=None):
     if not norm:
         return None
     with conn() as c:
+        _sync_expired_owners(c)
         rows = c.execute(
             """SELECT u.*,
                 COALESCE(
@@ -944,7 +961,10 @@ DEV_DASH = """{% extends 'base.html' %}
           <td data-label='Phone'>{{o.phone or '—'}}</td>
           <td data-label='Workers'><b>{{o.worker_count or 0}}</b></td>
           <td data-label='Today Att.'>{{o.today_att or 0}}</td>
-          <td data-label='Status'>{% if o.active %}<span class='pill paid'><span class='dot'></span> Active</span>{% else %}<span class='pill absent'><span class='dot'></span> Inactive</span>{% endif %}</td>
+          <td data-label='Status'>
+            {% if o.active %}<span class='pill paid'><span class='dot'></span> Active</span>{% else %}<span class='pill absent'><span class='dot'></span> Inactive</span>{% endif %}
+            {% if o.deactivate_after %}<small class='d-block mt-1 muted'>{% if o.active %}Auto-off after {{o.deactivate_after|dmy}}{% else %}Deactivated after {{o.deactivate_after|dmy}}{% endif %}</small>{% endif %}
+          </td>
           <td class='td-action' data-label=''><a class='action-link' href='{{url_for('edit_owner',oid=o.id)}}'>{{ui_icon('edit', 13)|safe}} Edit</a></td>
         </tr>
         {% else %}
@@ -973,7 +993,7 @@ initWorkerSearch({
 </script>
 {% endblock %}"""
 
-OWNER_FORM = """{% extends 'base.html' %}{% block title %}{{'Edit Construction Owner' if owner else 'Add Construction Owner'}} · {{app_brand}}{% endblock %}{% block body %}<div class='heading'><div><div class='eyebrow'>{{ui_icon('layers', 12)|safe}} DEVELOPER CONSOLE</div><h1>{{'Edit construction owner' if owner else 'Add construction owner'}}</h1><p>{{'Update construction company details, status, or reset login password.' if owner else 'Create a new construction company workspace and owner login credentials.'}}</p></div><a class='btn btn-outline-secondary' href='{{url_for('developer_home')}}'>{{ui_icon('arrow_left', 15)|safe}} Back to Owners</a></div><div class='panel form-panel'><form method='post'><h2 class='form-section'>{{ui_icon('building', 17)|safe}} Construction &amp; Owner Details</h2><div class='row g-3'>{% if owner %}<div class='col-md-6'><label class='form-label'>Owner code</label><input class='form-control' value='{{owner.code}}' disabled></div>{% endif %}<div class='col-md-6'><label class='form-label'>Construction / Company Name *</label><input name='name' class='form-control' value='{{owner.name if owner else ""}}' placeholder='e.g. Sri Sai Constructions' required></div><div class='col-md-6'><label class='form-label'>Owner Full Name *</label><input name='owner_name' class='form-control' value='{{owner.owner_name if owner else ""}}' placeholder='e.g. Ramesh Kumar' required></div><div class='col-md-6'><label class='form-label'>Phone Number</label><input name='phone' class='form-control' value='{{owner.phone if owner else ""}}' placeholder='10-digit mobile for login &amp; OTP'></div><div class='col-md-6'><label class='form-label'>Site / Location (optional)</label><input name='location' class='form-control' value='{{owner.location if owner else ""}}' placeholder='e.g. Hyderabad'></div>{% if owner %}<div class='col-md-6 d-flex align-items-end'><div class='form-check form-switch mb-2'><input class='form-check-input' type='checkbox' id='ownerActive' name='active' value='1' {% if owner.active %}checked{% endif %}><label class='form-check-label fw-bold' for='ownerActive'>Active construction owner account</label></div></div>{% endif %}</div><hr class='my-4'><h2 class='form-section'>{{ui_icon('key', 17)|safe}} Owner Login Credentials</h2><div class='row g-3'><div class='col-md-6'><label class='form-label'>Login Username *</label><input name='username' class='form-control' value='{{owner_user.username if owner_user else ""}}' required></div><div class='col-md-6'><label class='form-label'>{% if owner %}Reset Password (leave blank to keep current){% else %}Password * (8+ characters){% endif %}</label><input name='password' type='password' {% if not owner %}minlength='8' required{% endif %} class='form-control' placeholder='{% if owner %}Optional new password (min 8 chars){% else %}Minimum 8 characters{% endif %}'></div></div><div class='d-flex gap-2 mt-4'><button class='btn btn-primary'>{{ui_icon('check', 16)|safe}} {{'Save changes' if owner else 'Create Construction Owner'}}</button><a class='btn btn-light' href='{{url_for('developer_home')}}'>Cancel</a></div></form></div>{% if owner %}<div class='panel form-panel mt-3'><h2 class='form-section text-danger'>{{ui_icon('trash', 17)|safe}} Delete construction owner</h2><p class='muted'>Deleting this owner removes their workers, attendance records, settlements, and owner login. Worker logins shared with other active constructions are preserved.</p><form method='post' action='{{url_for("delete_owner",oid=owner.id)}}' onsubmit='return confirm("Delete this construction owner and all its site records? This cannot be undone.");'><button class='btn btn-outline-danger'>{{ui_icon('trash', 15)|safe}} Delete construction owner</button></form></div>{% endif %}{% endblock %}"""
+OWNER_FORM = """{% extends 'base.html' %}{% block title %}{{'Edit Construction Owner' if owner else 'Add Construction Owner'}} · {{app_brand}}{% endblock %}{% block body %}<div class='heading'><div><div class='eyebrow'>{{ui_icon('layers', 12)|safe}} DEVELOPER CONSOLE</div><h1>{{'Edit construction owner' if owner else 'Add construction owner'}}</h1><p>{{'Update construction company details, status, or reset login password.' if owner else 'Create a new construction company workspace and owner login credentials.'}}</p></div><a class='btn btn-outline-secondary' href='{{url_for('developer_home')}}'>{{ui_icon('arrow_left', 15)|safe}} Back to Owners</a></div><div class='panel form-panel'><form method='post'><h2 class='form-section'>{{ui_icon('building', 17)|safe}} Construction &amp; Owner Details</h2><div class='row g-3'>{% if owner %}<div class='col-md-6'><label class='form-label'>Owner code</label><input class='form-control' value='{{owner.code}}' disabled></div>{% endif %}<div class='col-md-6'><label class='form-label'>Construction / Company Name *</label><input name='name' class='form-control' value='{{owner.name if owner else ""}}' placeholder='e.g. Sri Sai Constructions' required></div><div class='col-md-6'><label class='form-label'>Owner Full Name *</label><input name='owner_name' class='form-control' value='{{owner.owner_name if owner else ""}}' placeholder='e.g. Ramesh Kumar' required></div><div class='col-md-6'><label class='form-label'>Phone Number</label><input name='phone' class='form-control' value='{{owner.phone if owner else ""}}' placeholder='10-digit mobile for login &amp; OTP'></div><div class='col-md-6'><label class='form-label'>Site / Location (optional)</label><input name='location' class='form-control' value='{{owner.location if owner else ""}}' placeholder='e.g. Hyderabad'></div><div class='col-md-6'><label class='form-label' for='deactivateAfter'>Auto-Deactivate After Date (optional)</label><div class='d-flex align-items-center gap-2'><div class='flex-grow-1'><input type='date' id='deactivateAfter' name='deactivate_after' class='form-control' value='{{owner.deactivate_after or "" if owner else ""}}' min='{{today}}'></div><button type='button' class='btn btn-outline-secondary btn-sm' onclick='const i=document.getElementById("deactivateAfter");if(i){i.value="";i.dispatchEvent(new Event("change"));}'>Clear</button></div><div class='form-text'>Stays active through this date and automatically deactivates the next day. Leave blank for no expiry.</div></div>{% if owner %}<div class='col-md-6 d-flex align-items-end'><div class='form-check form-switch mb-2'><input class='form-check-input' type='checkbox' id='ownerActive' name='active' value='1' {% if owner.active %}checked{% endif %}><label class='form-check-label fw-bold' for='ownerActive'>Active construction owner account</label></div></div>{% endif %}</div><hr class='my-4'><h2 class='form-section'>{{ui_icon('key', 17)|safe}} Owner Login Credentials</h2><div class='row g-3'><div class='col-md-6'><label class='form-label'>Login Username *</label><input name='username' class='form-control' value='{{owner_user.username if owner_user else ""}}' required></div><div class='col-md-6'><label class='form-label'>{% if owner %}Reset Password (leave blank to keep current){% else %}Password * (8+ characters){% endif %}</label><input name='password' type='password' {% if not owner %}minlength='8' required{% endif %} class='form-control' placeholder='{% if owner %}Optional new password (min 8 chars){% else %}Minimum 8 characters{% endif %}'></div></div><div class='d-flex gap-2 mt-4'><button class='btn btn-primary'>{{ui_icon('check', 16)|safe}} {{'Save changes' if owner else 'Create Construction Owner'}}</button><a class='btn btn-light' href='{{url_for('developer_home')}}'>Cancel</a></div></form></div>{% if owner %}<div class='panel form-panel mt-3'><h2 class='form-section text-danger'>{{ui_icon('trash', 17)|safe}} Delete construction owner</h2><p class='muted'>Deleting this owner removes their workers, attendance records, settlements, and owner login. Worker logins shared with other active constructions are preserved.</p><form method='post' action='{{url_for("delete_owner",oid=owner.id)}}' onsubmit='return confirm("Delete this construction owner and all its site records? This cannot be undone.");'><button class='btn btn-outline-danger'>{{ui_icon('trash', 15)|safe}} Delete construction owner</button></form></div>{% endif %}{% endblock %}"""
 
 DEV_ACCOUNT = """{% extends 'base.html' %}{% block title %}Developer Account · {{app_brand}}{% endblock %}{% block body %}<div class='heading'><div><div class='eyebrow'>{{ui_icon('shield', 12)|safe}} SECURITY</div><h1>Developer account</h1><p>Manage your developer username and registered mobile number for OTP verification.</p></div><a class='btn btn-outline-secondary' href='{{url_for("developer_home")}}'>{{ui_icon('arrow_left', 15)|safe}} Console</a></div><div class='panel form-panel mb-4'><h2 class='form-section'>{{ui_icon('user', 17)|safe}} Profile &amp; Phone Number</h2><form method='post'><div class='mb-3'><label class='form-label' for='username'>Developer username</label><input id='username' name='username' class='form-control' value='{{username}}' autocomplete='username' required></div><div class='mb-3'><label class='form-label' for='phone'>Developer mobile number (for OTP)</label><input id='phone' name='phone' type='tel' class='form-control' value='{{phone or ""}}' placeholder='e.g. 9392058905' required><div class='form-text'>OTP codes for resetting or changing the developer password will be sent here via SMS Gateway.</div></div><div class='mb-3'><label class='form-label' for='current-password'>Current password (required to save)</label><input id='current-password' name='current_password' type='password' class='form-control' autocomplete='current-password' required></div><button class='btn btn-primary'>{{ui_icon('check', 16)|safe}} Save username &amp; phone</button></form></div><div class='panel form-panel'><h2 class='form-section'>{{ui_icon('lock', 17)|safe}} Password &amp; Platform SMS Gateway</h2><p class='muted mb-3'>Changing password requires an OTP sent via your configured SMS Gateway.</p><div class='d-flex gap-2 flex-wrap'><a class='btn btn-warning' href='{{url_for("change_password")}}'>{{ui_icon('lock', 15)|safe}} Change Password via OTP</a><a class='btn btn-outline-primary' href='{{url_for("developer_sms_settings")}}'>{{ui_icon('message', 15)|safe}} Platform SMS Gateway</a></div></div>{% endblock %}"""
 
@@ -1676,6 +1696,7 @@ def login():
                 owner_name = None
                 if u['role'] == 'owner':
                     with conn() as c:
+                        _sync_expired_owners(c)
                         owner = c.execute('SELECT * FROM owners WHERE id=?', (u['owner_id'],)).fetchone()
                     if not owner or not owner['active']:
                         flash('This construction owner account is currently deactivated. Contact the developer.', 'danger')
@@ -1931,6 +1952,7 @@ def change_password():
 def developer_home():
     today_str = date.today().isoformat()
     with conn() as c:
+        _sync_expired_owners(c)
         owners = c.execute(
             """SELECT o.*,
                 (SELECT u.username FROM users u WHERE u.owner_id=o.id AND u.role='owner' ORDER BY u.id LIMIT 1) username,
@@ -1993,10 +2015,21 @@ def _save_owner(oid):
     username = (f.get('username') or '').strip()
     password = f.get('password') or ''
     active = 1 if (not oid or f.get('active') == '1') else 0
+    deactivate_after = (f.get('deactivate_after') or '').strip() or None
 
     with conn() as c:
         existing_owner = c.execute('SELECT * FROM owners WHERE id=?', (oid,)).fetchone() if oid else None
         existing_user = c.execute("SELECT * FROM users WHERE owner_id=? AND role='owner' ORDER BY id LIMIT 1", (oid,)).fetchone() if oid else None
+
+    if deactivate_after:
+        try:
+            parsed_deact = date.fromisoformat(deactivate_after)
+        except ValueError:
+            flash('Enter a valid auto-deactivate date.', 'danger')
+            return render(OWNER_FORM, owner=existing_owner, owner_user=existing_user)
+        if active and parsed_deact < date.today():
+            flash('Auto-deactivate date cannot be in the past for an active owner. Pick today or a future date, or clear it.', 'danger')
+            return render(OWNER_FORM, owner=existing_owner, owner_user=existing_user)
 
     if not name or not owner_name or not username:
         flash('Construction name, owner name, and login username are required.', 'danger')
@@ -2019,8 +2052,8 @@ def _save_owner(oid):
                     flash('That login username is already in use.', 'danger')
                     return render(OWNER_FORM, owner=existing_owner, owner_user=existing_user)
                 c.execute(
-                    'UPDATE owners SET name=?, owner_name=?, phone=?, location=?, active=? WHERE id=?',
-                    (name, owner_name, phone, location, active, oid),
+                    'UPDATE owners SET name=?, owner_name=?, phone=?, location=?, active=?, deactivate_after=? WHERE id=?',
+                    (name, owner_name, phone, location, active, deactivate_after, oid),
                 )
                 if existing_user:
                     if password:
@@ -2045,8 +2078,8 @@ def _save_owner(oid):
                     return render(OWNER_FORM, owner=None, owner_user=None)
                 code = _next_owner_code(c)
                 cur = c.execute(
-                    'INSERT INTO owners(code, name, owner_name, phone, location, active, created_at) VALUES(?,?,?,?,?,1,?)',
-                    (code, name, owner_name, phone, location, date.today().isoformat()),
+                    'INSERT INTO owners(code, name, owner_name, phone, location, active, created_at, deactivate_after) VALUES(?,?,?,?,?,1,?,?)',
+                    (code, name, owner_name, phone, location, date.today().isoformat(), deactivate_after),
                 )
                 new_oid = cur.lastrowid
                 c.execute(
